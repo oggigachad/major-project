@@ -5,6 +5,7 @@ Powered by KodeKloud AI Platform:
 - Search/Fast Model: google/gemini-3.5-flash with DuckDuckGo web searching for newest data.
 """
 
+import asyncio
 import json
 import logging
 from typing import Any, Dict, List, Optional
@@ -30,7 +31,9 @@ def get_ai_client() -> OpenAI:
     """Return configured OpenAI client for KodeKloud API."""
     global _cached_client
     if _cached_client is None:
-        api_key = settings.kodekloud_api_key or "sk-Hb602OMIodTB-KiEDYgsVg"
+        api_key = settings.kodekloud_api_key
+        if not api_key:
+            raise RuntimeError("KODEKLOUD_API_KEY environment variable is not configured.")
         base_url = settings.kodekloud_api_base_url or "https://api.ai.kodekloud.com/v1"
         _cached_client = OpenAI(
             api_key=api_key,
@@ -78,6 +81,24 @@ def run_ai_completion(
                 log.error("AI fallback also failed on %s: %s", fallback_model, e2)
                 raise e2
         raise e
+
+
+async def run_ai_completion_async(
+    messages: List[Dict[str, str]],
+    model: Optional[str] = None,
+    json_mode: bool = False,
+    temperature: float = 0.2,
+    max_tokens: int = 1500,
+) -> str:
+    """Non-blocking async wrapper around run_ai_completion for FastAPI async handlers."""
+    return await asyncio.to_thread(
+        run_ai_completion,
+        messages=messages,
+        model=model,
+        json_mode=json_mode,
+        temperature=temperature,
+        max_tokens=max_tokens,
+    )
 
 
 def perform_duckduckgo_search(query: str, max_results: int = 3) -> List[Dict[str, str]]:

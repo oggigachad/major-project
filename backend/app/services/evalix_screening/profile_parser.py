@@ -86,15 +86,17 @@ def extract_years_of_experience(text: str) -> float:
     """Extract estimated total years of professional experience from text."""
     years = 0.0
 
-    matches = re.findall(
+    patterns = [
         r"(\d+(?:\.\d+)?)\+?\s*(?:years?|yrs?)(?:\s+of)?\s+(?:professional\s+)?experience",
-        text,
-        re.IGNORECASE,
-    )
-    if matches:
-        extracted = [float(m) for m in matches if float(m) <= 40]
-        if extracted:
-            years = max(extracted)
+        r"(?:experience|working|worked|career)\s*(?::|-)?\s*(\d+(?:\.\d+)?)\+?\s*(?:years?|yrs?)",
+        r"(\d+(?:\.\d+)?)\+?\s*(?:years?|yrs?)\s+(?:of\s+)?(?:experience|leading|working|developing|engineering|in|as)",
+    ]
+    for pat in patterns:
+        matches = re.findall(pat, text, re.IGNORECASE)
+        if matches:
+            extracted = [float(m) for m in matches if float(m) <= 40]
+            if extracted:
+                years = max(years, max(extracted))
 
     current_year = 2026
     date_ranges = re.findall(

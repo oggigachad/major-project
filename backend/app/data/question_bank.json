@@ -1,0 +1,532 @@
+[
+  {
+    "qid": "mcq-1",
+    "type": "mcq",
+    "category": "Data Structures",
+    "prompt": "What is the worst-case time complexity of searching for an element in an unsorted array of size N?",
+    "options": [
+      "O(1)",
+      "O(log N)",
+      "O(N)",
+      "O(N log N)"
+    ],
+    "correct_answer": 2
+  },
+  {
+    "qid": "mcq-2",
+    "type": "mcq",
+    "category": "JavaScript",
+    "prompt": "In JavaScript, what will `typeof NaN` evaluate to?",
+    "options": [
+      "'undefined'",
+      "'number'",
+      "'nan'",
+      "'object'"
+    ],
+    "correct_answer": 1
+  },
+  {
+    "qid": "mcq-3",
+    "type": "mcq",
+    "category": "Data Structures",
+    "prompt": "Which data structure uses LIFO (Last In First Out) semantics?",
+    "options": [
+      "Queue",
+      "Stack",
+      "Binary Heap",
+      "Linked List"
+    ],
+    "correct_answer": 1
+  },
+  {
+    "qid": "mcq-4",
+    "type": "mcq",
+    "category": "Python",
+    "prompt": "In Python, which built-in function returns the memory address of an object?",
+    "options": [
+      "id()",
+      "addr()",
+      "ref()",
+      "loc()"
+    ],
+    "correct_answer": 0
+  },
+  {
+    "qid": "mcq-5",
+    "type": "mcq",
+    "category": "Databases",
+    "prompt": "What is the primary purpose of a database index (e.g. B-Tree)?",
+    "options": [
+      "Encrypt data on disk",
+      "Speed up query retrieval operations at the cost of slower writes",
+      "Prevent SQL injection attacks",
+      "Compress storage size"
+    ],
+    "correct_answer": 1
+  },
+  {
+    "qid": "mcq-6",
+    "type": "mcq",
+    "category": "C++",
+    "prompt": "In C++, which keyword is used to prevent an overridden method from being further overridden?",
+    "options": [
+      "static",
+      "const",
+      "final",
+      "override"
+    ],
+    "correct_answer": 2
+  },
+  {
+    "qid": "mcq-7",
+    "type": "mcq",
+    "category": "Java",
+    "prompt": "In Java, what does the `volatile` keyword ensure for a shared variable?",
+    "options": [
+      "Automatic mutual exclusion locking",
+      "Visibility of changes across different threads",
+      "Serialization into JSON",
+      "Immutability after instantiation"
+    ],
+    "correct_answer": 1
+  },
+  {
+    "qid": "mcq-8",
+    "type": "mcq",
+    "category": "Networking",
+    "prompt": "What HTTP status code represents '429 Too Many Requests'?",
+    "options": [
+      "Rate limiting exceeded",
+      "Forbidden resource",
+      "Bad Gateway",
+      "Unprocessable Entity"
+    ],
+    "correct_answer": 0
+  },
+  {
+    "qid": "mcq-9",
+    "type": "mcq",
+    "category": "Algorithms",
+    "prompt": "Which algorithm is commonly used to find the shortest path in a graph with non-negative weights?",
+    "options": [
+      "Dijkstra's Algorithm",
+      "Kruskal's Algorithm",
+      "Depth First Search",
+      "Tarjan's Algorithm"
+    ],
+    "correct_answer": 0
+  },
+  {
+    "qid": "mcq-10",
+    "type": "mcq",
+    "category": "Algorithms",
+    "prompt": "What is the time complexity of inserting a key into a balanced Red-Black tree?",
+    "options": [
+      "O(1)",
+      "O(log N)",
+      "O(N)",
+      "O(N^2)"
+    ],
+    "correct_answer": 1
+  },
+  {
+    "qid": "mcq-11",
+    "type": "mcq",
+    "category": "Graphs",
+    "prompt": "In the 'Number of Islands' problem, which traversal technique is most commonly used?",
+    "options": [
+      "Binary Search",
+      "BFS or DFS",
+      "Topological Sort",
+      "Greedy"
+    ],
+    "correct_answer": 1
+  },
+  {
+    "qid": "mcq-12",
+    "type": "mcq",
+    "category": "Graphs",
+    "prompt": "What data structure is used to implement Dijkstra's shortest path algorithm efficiently?",
+    "options": [
+      "Stack",
+      "Queue",
+      "Min-Heap (Priority Queue)",
+      "Deque"
+    ],
+    "correct_answer": 2
+  },
+  {
+    "qid": "mcq-13",
+    "type": "mcq",
+    "category": "Dynamic Programming",
+    "prompt": "In the 'Maximum Subarray' (Kadane's Algorithm) problem, what is the time complexity?",
+    "options": [
+      "O(N^2)",
+      "O(N log N)",
+      "O(N)",
+      "O(log N)"
+    ],
+    "correct_answer": 2
+  },
+  {
+    "qid": "mcq-14",
+    "type": "mcq",
+    "category": "Sorting & Searching",
+    "prompt": "What is the recurrence relation for Merge Sort?",
+    "options": [
+      "T(n) = T(n-1) + O(n)",
+      "T(n) = 2T(n/2) + O(n)",
+      "T(n) = T(n/2) + O(1)",
+      "T(n) = T(n-1) + O(1)"
+    ],
+    "correct_answer": 1
+  },
+  {
+    "qid": "mcq-15",
+    "type": "mcq",
+    "category": "Dynamic Programming",
+    "prompt": "In 'Climbing Stairs', if you can climb 1 or 2 steps, the number of ways to reach step n follows:",
+    "options": [
+      "Arithmetic sequence",
+      "Fibonacci sequence",
+      "Geometric sequence",
+      "Power of 2 sequence"
+    ],
+    "correct_answer": 1
+  },
+  {
+    "qid": "mcq-16",
+    "type": "mcq",
+    "category": "Sorting & Searching",
+    "prompt": "In Binary Search on a rotated sorted array, what is the key observation?",
+    "options": [
+      "Always search left half",
+      "One of the two halves is always sorted",
+      "Use linear scan",
+      "Both halves are sorted"
+    ],
+    "correct_answer": 1
+  },
+  {
+    "qid": "mcq-17",
+    "type": "mcq",
+    "category": "Linked Lists",
+    "prompt": "What is the time complexity of reversing a linked list iteratively?",
+    "options": [
+      "O(1)",
+      "O(log N)",
+      "O(N)",
+      "O(N^2)"
+    ],
+    "correct_answer": 2
+  },
+  {
+    "qid": "mcq-18",
+    "type": "mcq",
+    "category": "Trees",
+    "prompt": "In a Binary Search Tree (BST), which traversal gives nodes in sorted order?",
+    "options": [
+      "Pre-order",
+      "Post-order",
+      "In-order",
+      "Level-order"
+    ],
+    "correct_answer": 2
+  },
+  {
+    "qid": "mcq-19",
+    "type": "mcq",
+    "category": "Dynamic Programming",
+    "prompt": "In the 'Coin Change' DP problem, the optimal substructure is: dp[i] = ?",
+    "options": [
+      "dp[i-1] + 1",
+      "min(dp[i - coin] + 1) for each valid coin",
+      "max(dp[i - coin] + 1) for each valid coin",
+      "dp[i] * coin"
+    ],
+    "correct_answer": 1
+  },
+  {
+    "qid": "mcq-20",
+    "type": "mcq",
+    "category": "Heaps",
+    "prompt": "What is the time complexity of building a heap from N elements (heapify)?",
+    "options": [
+      "O(N log N)",
+      "O(N)",
+      "O(log N)",
+      "O(N^2)"
+    ],
+    "correct_answer": 1
+  },
+  {
+    "qid": "mcq-21",
+    "type": "mcq",
+    "category": "Arrays & Hashing",
+    "prompt": "In the 'Two Sum' problem, using a hash map gives time complexity of:",
+    "options": [
+      "O(N^2)",
+      "O(N log N)",
+      "O(N)",
+      "O(log N)"
+    ],
+    "correct_answer": 2
+  },
+  {
+    "qid": "mcq-22",
+    "type": "mcq",
+    "category": "Graphs",
+    "prompt": "In cycle detection in a directed graph, which algorithm is used?",
+    "options": [
+      "Floyd-Warshall",
+      "DFS with visited and recursion stack",
+      "BFS with levels",
+      "Prim's algorithm"
+    ],
+    "correct_answer": 1
+  },
+  {
+    "qid": "mcq-23",
+    "type": "mcq",
+    "category": "Linked Lists",
+    "prompt": "Floyd's cycle detection algorithm (tortoise and hare) uses:",
+    "options": [
+      "Two stacks",
+      "A hash set",
+      "Two pointers at different speeds",
+      "Recursion with depth limit"
+    ],
+    "correct_answer": 2
+  },
+  {
+    "qid": "mcq-24",
+    "type": "mcq",
+    "category": "Sorting & Searching",
+    "prompt": "The time complexity of Quick Select (finding kth smallest element) on average is:",
+    "options": [
+      "O(N^2)",
+      "O(N log N)",
+      "O(N)",
+      "O(log N)"
+    ],
+    "correct_answer": 2
+  },
+  {
+    "qid": "mcq-25",
+    "type": "mcq",
+    "category": "Sliding Window",
+    "prompt": "In 'Minimum Window Substring', the optimal approach uses:",
+    "options": [
+      "DP table",
+      "Sliding window with two pointers",
+      "Binary search",
+      "Stack-based approach"
+    ],
+    "correct_answer": 1
+  },
+  {
+    "qid": "mcq-26",
+    "type": "mcq",
+    "category": "Graphs",
+    "prompt": "Kruskal's Minimum Spanning Tree algorithm requires edges to be:",
+    "options": [
+      "Sorted by weight ascending",
+      "Sorted by weight descending",
+      "In BFS order",
+      "In DFS order"
+    ],
+    "correct_answer": 0
+  },
+  {
+    "qid": "mcq-27",
+    "type": "mcq",
+    "category": "Two Pointers",
+    "prompt": "In 'Trapping Rain Water', the two-pointer approach runs in:",
+    "options": [
+      "O(N^2)",
+      "O(N log N)",
+      "O(N)",
+      "O(1)"
+    ],
+    "correct_answer": 2
+  },
+  {
+    "qid": "mcq-28",
+    "type": "mcq",
+    "category": "Graphs",
+    "prompt": "What is the space complexity of DFS on a graph with V vertices and E edges?",
+    "options": [
+      "O(V + E)",
+      "O(V)",
+      "O(E)",
+      "O(V * E)"
+    ],
+    "correct_answer": 1
+  },
+  {
+    "qid": "mcq-29",
+    "type": "mcq",
+    "category": "Dynamic Programming",
+    "prompt": "In 'House Robber', the DP relation is dp[i] = ?",
+    "options": [
+      "dp[i-1] + nums[i]",
+      "max(dp[i-1], dp[i-2] + nums[i])",
+      "dp[i-2] + nums[i]",
+      "min(dp[i-1], dp[i-2] + nums[i])"
+    ],
+    "correct_answer": 1
+  },
+  {
+    "qid": "mcq-30",
+    "type": "mcq",
+    "category": "Graphs",
+    "prompt": "In Topological Sort (Kahn's algorithm), nodes are processed when their in-degree becomes:",
+    "options": [
+      "1",
+      "Maximum",
+      "0",
+      "Minimum"
+    ],
+    "correct_answer": 2
+  },
+  {
+    "qid": "theory-1",
+    "type": "theory",
+    "category": "Frontend Architecture",
+    "title": "React Virtual DOM Reconciliation",
+    "prompt": "Explain how the React Virtual DOM works and how diffing algorithms optimize real DOM mutations."
+  },
+  {
+    "qid": "theory-2",
+    "type": "theory",
+    "category": "System Design",
+    "title": "Concurrency: Threads vs Event Loop",
+    "prompt": "Contrast Node.js's single-threaded event loop with Python/Java multi-threaded models. When is each preferable?"
+  },
+  {
+    "qid": "theory-3",
+    "type": "theory",
+    "category": "Databases",
+    "title": "Database ACID Guarantees",
+    "prompt": "Define ACID properties in relational databases and describe how transactions handle isolation levels."
+  },
+  {
+    "qid": "theory-4",
+    "type": "theory",
+    "category": "Web APIs",
+    "title": "REST vs GraphQL Trade-offs",
+    "prompt": "Discuss the trade-offs between RESTful endpoints and GraphQL APIs regarding over-fetching, caching, and complexity."
+  },
+  {
+    "qid": "theory-5",
+    "type": "theory",
+    "category": "Distributed Systems",
+    "title": "Microservices Communication Patterns",
+    "prompt": "Explain asynchronous message queuing (e.g. RabbitMQ/Kafka) versus synchronous RPC (gRPC/HTTP) in microservices."
+  },
+  {
+    "qid": "theory-6",
+    "type": "theory",
+    "category": "Memory Management",
+    "title": "Memory Leaks in Garbage-Collected Languages",
+    "prompt": "How can memory leaks occur in JavaScript or Java despite automated garbage collection?"
+  },
+  {
+    "qid": "theory-7",
+    "type": "theory",
+    "category": "Security",
+    "title": "HTTPS & TLS Handshake",
+    "prompt": "Summarize the key exchange and certificate verification steps during a standard TLS 1.3 handshake."
+  },
+  {
+    "qid": "theory-8",
+    "type": "theory",
+    "category": "Distributed Systems",
+    "title": "CAP Theorem",
+    "prompt": "State the CAP theorem and describe why distributed data stores choose CP or AP during network partitions."
+  },
+  {
+    "qid": "theory-9",
+    "type": "theory",
+    "category": "Networking",
+    "title": "WebSockets vs Server-Sent Events",
+    "prompt": "When should an engineering team choose WebSockets over Server-Sent Events (SSE) for real-time telemetry?"
+  },
+  {
+    "qid": "theory-10",
+    "type": "theory",
+    "category": "Software Engineering",
+    "title": "Clean Code & SOLID Principles",
+    "prompt": "Provide a practical example of applying the Single Responsibility Principle and Dependency Inversion in backend design."
+  },
+  {
+    "qid": "theory-11",
+    "type": "theory",
+    "category": "Algorithms",
+    "title": "Dynamic Programming vs Greedy",
+    "prompt": "Explain when to use Dynamic Programming versus a Greedy approach. Provide a classic example of each (e.g., Knapsack for DP, Activity Selection for Greedy) and why the other approach fails for that problem."
+  },
+  {
+    "qid": "theory-12",
+    "type": "theory",
+    "category": "Graphs",
+    "title": "Graph Traversal: BFS vs DFS",
+    "prompt": "Compare BFS and DFS for graphs. For which problems is BFS preferred (e.g., shortest path in unweighted graph) and for which is DFS preferred (e.g., cycle detection, topological sort)? Provide time and space complexity analysis."
+  },
+  {
+    "qid": "theory-13",
+    "type": "theory",
+    "category": "Data Structures Design",
+    "title": "Design: Median Finder Data Structure",
+    "prompt": "Design a data structure to find the median from a data stream efficiently. Explain how you would use two heaps (min-heap and max-heap) to achieve O(log N) insert and O(1) median query."
+  },
+  {
+    "qid": "theory-14",
+    "type": "theory",
+    "category": "Advanced Data Structures",
+    "title": "Segment Trees and Fenwick Trees",
+    "prompt": "Explain the use case for Segment Trees vs Fenwick (Binary Indexed) Trees. When is each preferred? What are the update and query time complexities?"
+  },
+  {
+    "qid": "theory-15",
+    "type": "theory",
+    "category": "System Design",
+    "title": "Rate Limiter Design",
+    "prompt": "Design a distributed rate limiter (e.g., Token Bucket or Sliding Window). How would you implement it using Redis? What are the trade-offs between Token Bucket and Leaky Bucket algorithms?"
+  },
+  {
+    "qid": "theory-16",
+    "type": "theory",
+    "category": "Strings & Algorithms",
+    "title": "Substring & String Matching",
+    "prompt": "Explain the KMP (Knuth-Morris-Pratt) string matching algorithm. How does the failure function (LPS array) work and how does it improve over naive O(NM) matching to O(N+M)?"
+  },
+  {
+    "qid": "theory-17",
+    "type": "theory",
+    "category": "Recursion & Backtracking",
+    "title": "Backtracking vs Recursion",
+    "prompt": "Explain the difference between pure recursion and backtracking. Provide a classic example problem for backtracking (e.g., N-Queens, Sudoku Solver) and trace through the recursion tree."
+  },
+  {
+    "qid": "theory-18",
+    "type": "theory",
+    "category": "Distributed Systems",
+    "title": "Database Sharding Strategy",
+    "prompt": "Describe horizontal sharding strategies for a database (range-based, hash-based, directory-based). What are the challenges of resharding when data grows, and how does consistent hashing help?"
+  },
+  {
+    "qid": "theory-19",
+    "type": "theory",
+    "category": "Data Structures Design",
+    "title": "LRU Cache Design",
+    "prompt": "Design an LRU (Least Recently Used) cache that supports get and put operations in O(1) time. Explain how a doubly linked list combined with a hash map achieves this."
+  },
+  {
+    "qid": "theory-20",
+    "type": "theory",
+    "category": "Graph Algorithms",
+    "title": "Floyd-Warshall vs Dijkstra",
+    "prompt": "Compare Floyd-Warshall (All-Pairs Shortest Path) with Dijkstra's (Single-Source Shortest Path). When is each used? Can Dijkstra handle negative weights? What does the Bellman-Ford algorithm add?"
+  }
+]

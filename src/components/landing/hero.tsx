@@ -47,11 +47,11 @@ function CandidateRow({
         <div className="flex items-baseline justify-between gap-2">
           <p className="truncate text-[13px] font-medium text-[#1d1b15]">
             {name}
-            <span className="ml-1.5 hidden text-[11.5px] font-normal text-[#8a8578] sm:inline">
+            <span className="ml-1.5 hidden text-[11.5px] font-normal text-[#6b675c] sm:inline">
               {role}
             </span>
           </p>
-          <span className="text-[12px] font-semibold text-[#6f7c3d]">
+          <span className="text-[12px] font-semibold text-[#5a662f]">
             {score}%
           </span>
         </div>
@@ -105,14 +105,14 @@ function AppWindow() {
               <p className="font-serif-display text-[17px] font-medium text-[#1d1b15]">
                 Hiring pipeline
               </p>
-              <p className="mt-1 flex items-center gap-1.5 text-[12px] text-[#8a8578]">
+              <p className="mt-1 flex items-center gap-1.5 text-[12px] text-[#6b675c]">
                 <Sparkles className="size-3.5 text-[#6f7c3d]" />
                 EvalixAI screened 128 resumes overnight
               </p>
             </div>
 
             <div className="space-y-2">
-              <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#8a8578]">
+              <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#6b675c]">
                 Ranked candidates
               </p>
               <div className="space-y-2">
@@ -141,7 +141,7 @@ function AppWindow() {
             </div>
 
             <div className="space-y-2">
-              <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#8a8578]">
+              <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#6b675c]">
                 Next steps
               </p>
               <ul className="space-y-1.5">
@@ -285,13 +285,13 @@ export function Hero() {
           >
             <motion.a
               variants={itemVariants}
-              href="#sandbox"
+              href="#coding"
               className="group inline-flex items-center gap-2 rounded-full bg-[#dde0b8] py-1.5 pl-2 pr-3.5 text-[13px] font-medium text-[#3f4821] transition-shadow duration-300 hover:shadow-[0_4px_16px_rgba(111,124,61,0.25)]"
             >
               <span className="rounded-full bg-[#3f4821] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[#f4f2ea]">
                 New
               </span>
-              AI coding sandbox
+              Coding assessments
               <ChevronDown className="size-3.5 -rotate-90 transition-transform duration-300 group-hover:translate-x-0.5" />
             </motion.a>
 
@@ -318,9 +318,9 @@ export function Hero() {
             >
               <PrimaryButton className="h-12 px-7 text-base" href="/signup">
                 Start screening free
-                <ChevronDown className="size-4 transition-transform duration-300 group-hover:translate-y-0.5" />
+                <ArrowRight className="size-4 transition-transform duration-300 group-hover:translate-x-0.5" aria-hidden />
               </PrimaryButton>
-              <p className="flex items-center gap-1.5 text-[13.5px] text-[#8a8578] sm:ml-2">
+              <p className="flex items-center gap-1.5 text-[13.5px] text-[#6b675c] sm:ml-2">
                 <Sprout className="size-4" />
                 Built for startups and small businesses
               </p>

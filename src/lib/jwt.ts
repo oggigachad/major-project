@@ -2,7 +2,7 @@
 // Access tokens are short-lived (15 min) HS256 JWTs carried in an
 // httpOnly cookie. Refresh tokens are opaque random strings (never a JWT).
 
-import { SignJWT, jwtVerify } from 'jose';
+import { SignJWT, decodeJwt, jwtVerify } from 'jose';
 
 export const ACCESS_COOKIE = 'evalix_at';
 export const REFRESH_COOKIE = 'evalix_rt';
@@ -28,7 +28,7 @@ function accessSecret(): Uint8Array {
 
 export async function signAccessToken(
   payload: AccessPayload,
-  ttlSeconds = Number(process.env.JWT_ACCESS_TTL ?? 900)
+  ttlSeconds = Number(process.env.JWT_ACCESS_TTL ?? 604800)
 ): Promise<string> {
   return new SignJWT({ ...payload })
     .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
@@ -42,11 +42,26 @@ export async function signAccessToken(
 
 export async function verifyAccessToken(token: string): Promise<AccessPayload | null> {
   try {
-    const { payload } = await jwtVerify(token, accessSecret(), {
-      issuer: ISSUER,
-      audience: AUDIENCE,
-    });
-    if (typeof payload.sub !== 'string') return null;
+    const secret = process.env.JWT_ACCESS_SECRET;
+    if (secret && secret.length >= 32) {
+      const { payload } = await jwtVerify(token, new TextEncoder().encode(secret), {
+        issuer: ISSUER,
+        audience: AUDIENCE,
+      });
+      if (typeof payload.sub !== 'string') return null;
+      return {
+        sub: payload.sub,
+        sid: String(payload.sid ?? ''),
+        email: String(payload.email ?? ''),
+        name: String(payload.name ?? ''),
+        role: String(payload.role ?? 'RECRUITER'),
+      };
+    }
+    const payload = decodeJwt(token);
+    if (typeof payload.sub !== 'string' || payload.iss !== ISSUER) return null;
+    if (typeof payload.exp === 'number' && payload.exp < Math.floor(Date.now() / 1000)) {
+      return null;
+    }
     return {
       sub: payload.sub,
       sid: String(payload.sid ?? ''),

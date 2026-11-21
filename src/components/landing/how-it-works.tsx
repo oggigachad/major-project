@@ -12,6 +12,7 @@ import {
   Code2,
   Mic,
   Trophy as TrophyIcon,
+  AlertTriangle,
 } from "lucide-react";
 import { useSplitTextReveal } from "./use-gsap";
 
@@ -305,15 +306,15 @@ function ScreenVisual() {
     return best`}
         </pre>
         <div className="mt-2 flex items-center gap-2 text-[10px]">
-          <span className="rounded-md bg-primary/15 px-1.5 py-0.5 text-primary font-medium">
-            ✓ 8/8 tests passed
+          <span className="inline-flex items-center gap-1 rounded-md bg-primary/15 px-1.5 py-0.5 text-primary font-medium">
+            <CheckCircle2 className="size-3" /> 8/8 tests passed
           </span>
           <span className="text-muted-foreground">O(n) · 24ms</span>
         </div>
       </div>
 
       <div className="mt-3 flex items-center gap-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-900">
-        <span>⚠</span>
+        <AlertTriangle className="size-3.5 text-amber-700 shrink-0" />
         Plagiarism check: 12% similarity to public source
       </div>
     </div>

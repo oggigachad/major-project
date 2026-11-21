@@ -9,6 +9,7 @@ import {
   BarChart3,
   Check,
   ChevronDown,
+  ArrowRight,
   Sparkles,
   Play,
 } from "lucide-react";
@@ -28,7 +29,7 @@ function ScreeningVisual() {
             <p className="text-[14px] font-semibold text-[#1d1b15]">
               Maya Chen
             </p>
-            <p className="text-[12px] text-[#8a8578]">
+            <p className="text-[12px] text-[#6b675c]">
               Senior Frontend Engineer · ex-Loopwork
             </p>
           </div>
@@ -67,7 +68,7 @@ function AssessmentsVisual() {
   ];
   return (
     <div className="rounded-2xl border border-[#e5e2d2] bg-[#fffdf7] p-5 shadow-[0_18px_44px_-18px_rgba(29,27,21,0.2)] sm:p-6">
-      <p className="text-[13px] font-semibold uppercase tracking-[0.08em] text-[#8a8578]">
+      <p className="text-[13px] font-semibold uppercase tracking-[0.08em] text-[#6b675c]">
         Assessment library
       </p>
       <div className="mt-3 flex flex-wrap gap-2.5">
@@ -102,7 +103,7 @@ function InterviewVisual() {
           88/100
         </span>
       </div>
-      <p className="mt-3.5 text-[13px] font-semibold uppercase tracking-[0.08em] text-[#8a8578]">
+      <p className="mt-3.5 text-[13px] font-semibold uppercase tracking-[0.08em] text-[#6b675c]">
         Strengths
       </p>
       <ul className="mt-2.5 space-y-2">
@@ -120,7 +121,7 @@ function InterviewVisual() {
           </li>
         ))}
       </ul>
-      <p className="mt-3.5 text-[13px] text-[#8a8578]">
+      <p className="mt-3.5 text-[13px] text-[#6b675c]">
         Structured feedback you can compare across every candidate.
       </p>
     </div>
@@ -141,7 +142,7 @@ function SandboxVisual() {
         </span>
       </div>
       <div className="mt-4 space-y-1.5 rounded-lg bg-[#26241d] p-4 font-mono text-[12px] leading-relaxed">
-        <p className="text-[#8a8578]">{"// candidate submission"}</p>
+        <p className="text-[#a39e8f]">{"// candidate submission"}</p>
         <p>
           <span className="text-[#a3bf7a]">function</span>{" "}
           <span className="text-[#e6c069]">rankMatches</span>
@@ -197,7 +198,7 @@ function AnalyticsVisual() {
             <p className="font-serif-display text-[24px] font-medium leading-none text-[#1d1b15]">
               <Counter to={s.value} />
             </p>
-            <p className="mt-1 text-[11px] text-[#8a8578]">{s.label}</p>
+            <p className="mt-1 text-[11px] text-[#6b675c]">{s.label}</p>
           </div>
         ))}
       </div>
@@ -206,13 +207,13 @@ function AnalyticsVisual() {
           <p className="text-[13px] font-medium text-[#33302a]">
             Pipeline match quality
           </p>
-          <p className="text-[13px] font-semibold tabular-nums text-[#6f7c3d]">
+          <p className="text-[13px] font-semibold tabular-nums text-[#5a662f]">
             91%
           </p>
         </div>
         <ScoreBar value={91} delay={0.2} className="mt-1.5" />
       </div>
-      <p className="mt-4 text-center text-[12.5px] text-[#8a8578]">
+      <p className="mt-4 text-center text-[12.5px] text-[#6b675c]">
         Every screening, assessment and interview feeds one ranked score
       </p>
     </div>
@@ -249,11 +250,11 @@ const ROWS = [
     visual: <InterviewVisual />,
   },
   {
-    id: "sandbox",
+    id: "coding",
     icon: Code2,
-    kicker: "Coding sandbox",
+    kicker: "Coding assessments",
     title: "Coding ability, evaluated properly",
-    body: "Intelligent sandboxed assessments watch how candidates think — not just what they paste. Auto-graded test runs, hidden edge cases and a clean editor they already know.",
+    body: "Candidates write and run real code against visible examples; hidden cases are checked when they submit. Every run is timed and graded for you.",
     visual: <SandboxVisual />,
     reverse: true,
   },
@@ -283,7 +284,7 @@ export function Features() {
         <div className="mt-7">
           <PrimaryButton href="/signup">
             Start screening free
-            <ChevronDown className="size-4 transition-transform duration-300 group-hover:translate-y-0.5" />
+            <ArrowRight className="size-4 transition-transform duration-300 group-hover:translate-x-0.5" aria-hidden />
           </PrimaryButton>
         </div>
       </motion.div>
@@ -342,7 +343,7 @@ export function Features() {
       </div>
 
       <div className="pt-10 text-center lg:hidden">
-        <DarkButton>Start screening free</DarkButton>
+        <DarkButton href="/signup">Start screening free</DarkButton>
       </div>
     </section>
   );

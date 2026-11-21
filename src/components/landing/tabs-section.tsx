@@ -56,7 +56,7 @@ function PhaseCard({ phase }: { phase: Phase }) {
               <p className="text-[14px] font-semibold text-[#1d1b15]">
                 Senior Frontend Engineer
               </p>
-              <p className="text-[12px] text-[#8a8578]">
+              <p className="text-[12px] text-[#6b675c]">
                 128 applicants · screened overnight
               </p>
             </div>
@@ -66,7 +66,7 @@ function PhaseCard({ phase }: { phase: Phase }) {
           </span>
         </div>
         <div className="mt-4 space-y-3 rounded-xl bg-[#faf8f0] p-4">
-          <p className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#8a8578]">
+          <p className="flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-[0.08em] text-[#6b675c]">
             <Sparkles className="size-3.5 text-[#6f7c3d]" /> Screening brief
           </p>
           <p className="text-[13.5px] leading-relaxed text-[#33302a]">
@@ -87,7 +87,7 @@ function PhaseCard({ phase }: { phase: Phase }) {
                 <p className="font-serif-display text-[22px] font-medium leading-none text-[#1d1b15]">
                   <Counter to={s.value} />
                 </p>
-                <p className="mt-1 text-[11px] text-[#8a8578]">{s.label}</p>
+                <p className="mt-1 text-[11px] text-[#6b675c]">{s.label}</p>
               </div>
             ))}
           </div>
@@ -124,9 +124,9 @@ function PhaseCard({ phase }: { phase: Phase }) {
                 <p className="text-[13px] font-medium text-[#33302a]">
                   {row.label}
                 </p>
-                <p className="text-[13px] font-semibold tabular-nums text-[#6f7c3d]">
+                <p className="text-[13px] font-semibold tabular-nums text-[#5a662f]">
                   {row.value}
-                  <span className="text-[11px] font-normal text-[#8a8578]">
+                  <span className="text-[11px] font-normal text-[#6b675c]">
                     /100
                   </span>
                 </p>

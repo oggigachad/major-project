@@ -34,6 +34,10 @@ async def rate_limit(
         count = await redis.incr(redis_key)
         if count == 1:
             await redis.expire(redis_key, window_sec)
+        else:
+            ttl = await redis.ttl(redis_key)
+            if ttl == -1:
+                await redis.expire(redis_key, window_sec)
         if count > limit:
             ttl = await redis.ttl(redis_key)
             return False, 0, ttl if ttl > 0 else window_sec

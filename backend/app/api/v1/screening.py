@@ -10,19 +10,27 @@ Endpoints:
 """
 
 import uuid
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Request
 from motor.motor_asyncio import AsyncIOMotorDatabase
+from pydantic import BaseModel
 
-from app.api.deps import db_from, get_payload
+from app.api.deps import db_from, get_payload, redis_from
 from app.api.v1.ws import broadcast_ws_event
-from app.core.guards import ApiError
+from app.core.access import is_candidate, owns_candidate, require_recruiter
+from app.core.guards import ApiError, origin_allowed
+from app.serializers import serialize_candidate
 from app.services import screen_service
 from app.services.evalix_screening.profile_parser import parse_job_profile, parse_resume_profile
 from app.services.evalix_screening.ranker import rank_screened_candidates
+from app.services.stats_service import get_stats, invalidate_stats_cache
 
 router = APIRouter(prefix="/screening", tags=["screening"])
+
+
+class ResumeQueryIn(BaseModel):
+    question: str
 
 
 @router.post("/resume/{candidate_id}")
@@ -32,6 +40,9 @@ async def parse_candidate_resume(
     claims: Dict[str, Any] = Depends(get_payload),
 ):
     """Extract and parse structured candidate profile from resume/text."""
+    require_recruiter(claims)
+    if not origin_allowed(request):
+        raise ApiError(403, "Cross-origin request rejected")
     db: AsyncIOMotorDatabase = db_from(request)
     candidate = await db.candidates.find_one({"slug": candidate_id})
     if not candidate:
@@ -61,6 +72,9 @@ async def parse_job_description(
     claims: Dict[str, Any] = Depends(get_payload),
 ):
     """Extract structured screening criteria from a job posting."""
+    require_recruiter(claims)
+    if not origin_allowed(request):
+        raise ApiError(403, "Cross-origin request rejected")
     db: AsyncIOMotorDatabase = db_from(request)
     job = await db.jobs.find_one({"slug": job_id})
     if not job:
@@ -86,6 +100,9 @@ async def screen_candidate(
     claims: Dict[str, Any] = Depends(get_payload),
 ):
     """Run full Evalix screening for a single candidate against a job."""
+    require_recruiter(claims)
+    if not origin_allowed(request):
+        raise ApiError(403, "Cross-origin request rejected")
     db: AsyncIOMotorDatabase = db_from(request)
     job = await db.jobs.find_one({"slug": job_id})
     if not job:
@@ -101,18 +118,69 @@ async def screen_candidate(
     # Clean MongoDB _id before returning
     result.pop("_id", None)
 
+    # Fetch updated candidate and broadcast to all connected clients
+    redis = redis_from(request)
+    if redis:
+        await invalidate_stats_cache(redis)
+    updated_cand = await db.candidates.find_one({"slug": candidate_id})
+    ser_cand = serialize_candidate(updated_cand) if updated_cand else None
+    fresh_stats = await get_stats(db, redis, force=True)
+
+    if ser_cand:
+        await broadcast_ws_event("candidate:updated", ser_cand)
+    await broadcast_ws_event("stats:updated", fresh_stats)
+
+    is_rejected = result.get("status") == "rejected" or not result.get("is_valid_resume", True)
+    notif_title = "Document Rejected" if is_rejected else "Resume Screened (Evalix RAG)"
+    notif_msg = (
+        f"{candidate['name']} uploaded an invalid document: {result.get('reasoning')}"
+        if is_rejected
+        else f"{candidate['name']} scored {result['overall_score']}% for {job['title']}"
+    )
+    notif_tone = "amber" if is_rejected else ("olive" if result["overall_score"] >= 75 else "amber")
+
     await broadcast_ws_event(
         "notification:new",
         {
             "id": f"notif-{uuid.uuid4().hex[:6]}",
-            "title": "Candidate Screened",
-            "message": f"{candidate['name']} scored {result['overall_score']}% for {job['title']}",
+            "title": notif_title,
+            "message": notif_msg,
             "time": "just now",
-            "tone": "olive" if result["overall_score"] >= 75 else "amber",
+            "tone": notif_tone,
         },
     )
 
     return result
+
+
+@router.post("/query/{candidate_id}")
+async def query_candidate_resume(
+    candidate_id: str,
+    body: ResumeQueryIn,
+    request: Request,
+    claims: Dict[str, Any] = Depends(get_payload),
+):
+    """Semantic question answering on candidate resume using Qdrant top 3-5 chunks and Claude Haiku."""
+    require_recruiter(claims)
+    if not origin_allowed(request):
+        raise ApiError(403, "Cross-origin request rejected")
+    db: AsyncIOMotorDatabase = db_from(request)
+    candidate = await db.candidates.find_one({"slug": candidate_id})
+    if not candidate:
+        raise ApiError(404, "Candidate not found")
+
+    qdrant = getattr(request.app.state, "qdrant", None)
+    from app.services.evalix_screening.rag_service import answer_candidate_query_with_rag
+    res = await answer_candidate_query_with_rag(
+        candidate_id=candidate_id,
+        user_question=body.question,
+        qdrant=qdrant,
+    )
+    return {
+        "candidate_id": candidate_id,
+        "question": body.question,
+        **res,
+    }
 
 
 @router.get("/{job_id}/candidates")
@@ -122,6 +190,7 @@ async def get_screened_candidates(
     claims: Dict[str, Any] = Depends(get_payload),
 ):
     """Retrieve all screened candidates for a job, ranked."""
+    require_recruiter(claims)
     db: AsyncIOMotorDatabase = db_from(request)
     job = await db.jobs.find_one({"slug": job_id})
     if not job:
@@ -146,15 +215,20 @@ async def get_candidate_screening_detail(
 ):
     """Retrieve full screening breakdown for a specific candidate and job."""
     db: AsyncIOMotorDatabase = db_from(request)
+    candidate = await db.candidates.find_one({"slug": candidate_id})
+    if not candidate:
+        raise ApiError(404, "Candidate not found")
+    if is_candidate(claims) and not owns_candidate(candidate, claims):
+        raise ApiError(403, "This candidate record belongs to another account")
+
     result = await db.screening_results.find_one(
         {"job_id": job_id, "candidate_id": candidate_id}
     )
     if not result:
         # If not yet screened, run it on demand
         job = await db.jobs.find_one({"slug": job_id})
-        candidate = await db.candidates.find_one({"slug": candidate_id})
-        if not job or not candidate:
-            raise ApiError(404, "Job or candidate not found")
+        if not job:
+            raise ApiError(404, "Job not found")
         qdrant = getattr(request.app.state, "qdrant", None)
         result = await screen_service.screen_single_candidate(db, qdrant, job, candidate)
 
@@ -169,6 +243,9 @@ async def run_screening_batch(
     claims: Dict[str, Any] = Depends(get_payload),
 ):
     """Run full screening batch across all candidates for a job."""
+    require_recruiter(claims)
+    if not origin_allowed(request):
+        raise ApiError(403, "Cross-origin request rejected")
     db: AsyncIOMotorDatabase = db_from(request)
     job = await db.jobs.find_one({"slug": job_id})
     if not job:
@@ -176,6 +253,12 @@ async def run_screening_batch(
 
     qdrant = getattr(request.app.state, "qdrant", None)
     screening_output = await screen_service.screen_job(db, qdrant, job, limit=20)
+
+    redis = redis_from(request)
+    if redis:
+        await invalidate_stats_cache(redis)
+    fresh_stats = await get_stats(db, redis, force=True)
+    await broadcast_ws_event("stats:updated", fresh_stats)
 
     await broadcast_ws_event(
         "notification:new",

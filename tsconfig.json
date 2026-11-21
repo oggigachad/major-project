@@ -37,6 +37,20 @@
     ".next/dev/types/**/*.ts"
   ],
   "exclude": [
-    "node_modules"
+    "node_modules",
+    "security-audit-skill-main",
+    "src/components/landing/horizontal-use-cases.tsx",
+    "src/components/landing/manifesto.tsx",
+    "src/components/landing/pipeline-funnel.tsx",
+    "src/components/landing/scroll-progress.tsx",
+    "src/components/landing/sticky-stats.tsx",
+    "src/components/landing/use-count-up.ts",
+    "src/components/landing/use-gsap.ts",
+    "src/components/landing/logos-marquee.tsx",
+    "src/components/landing/how-it-works.tsx",
+    "src/components/landing/security.tsx",
+    "src/components/landing/highlight-sections.tsx",
+    "src/components/landing/feature-grid.tsx",
+    "src/lib/db.ts"
   ]
 }

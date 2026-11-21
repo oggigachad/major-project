@@ -13,6 +13,7 @@ Usage:
 
 import logging
 import re
+import os
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -34,7 +35,9 @@ log = logging.getLogger("seed")
 settings = get_settings()
 
 DEMO_EMAIL = "demo@evalix.ai"
-DEMO_PASSWORD = "Demo1234!"
+# Override with DEMO_PASSWORD for any shared environment — the default is
+# published in docker-compose.yml and must never protect real data.
+DEMO_PASSWORD = os.environ.get("DEMO_PASSWORD") or "Demo1234!"
 DEMO_NAME = "Dana Kim"
 
 STAGE_MAP = {
@@ -66,6 +69,7 @@ JOBS = [
     {"id": "pd", "title": "Product Designer", "dept": "Design", "location": "Remote", "type": "Contract", "status": "open", "posted": "9d ago", "pipeline": [38, 22, 11, 3, 1]},
     {"id": "da", "title": "Data Analyst", "dept": "Growth", "location": "London · Hybrid", "type": "Full-time", "status": "paused", "posted": "27d ago", "pipeline": [52, 21, 7, 1, 0]},
     {"id": "ops", "title": "DevOps Engineer", "dept": "Platform", "location": "Remote", "type": "Full-time", "status": "open", "posted": "5d ago", "pipeline": [31, 12, 3, 0, 0]},
+    {"id": "nv", "title": "Senior GPU Kernel Optimization Engineer", "dept": "Accelerated Computing", "location": "Santa Clara · Hybrid", "type": "Full-time", "company_id": "comp-nvidia", "company_name": "NVIDIA", "status": "open", "posted": "3d ago", "pipeline": [45, 28, 12, 4, 2]},
 ]
 
 CANDIDATES = [
@@ -300,6 +304,13 @@ def candidate_text(c: dict) -> str:
 
 
 def main() -> None:
+    # Demo data (fake candidates + a demo login) must never land in a live
+    # database by accident.
+    if settings.is_production and os.environ.get("ALLOW_DEMO_SEED", "").lower() != "true":
+        sys.exit(
+            "Refusing to seed demo data with ENVIRONMENT=production. "
+            "Set ALLOW_DEMO_SEED=true (and DEMO_PASSWORD) only if you really mean it."
+        )
     client = pymongo.MongoClient(
         settings.mongodb_url, serverSelectionTimeoutMS=settings.mongodb_timeout_ms
     )
@@ -318,6 +329,8 @@ def main() -> None:
                 "id": demo_id,
                 "email": DEMO_EMAIL,
                 "name": DEMO_NAME,
+                "company_id": "comp-evalix",
+                "company_name": "Evalix AI",
                 "password_hash": bcrypt.hashpw(
                     DEMO_PASSWORD.encode(), bcrypt.gensalt(rounds=settings.bcrypt_rounds)
                 ).decode(),
@@ -338,6 +351,8 @@ def main() -> None:
             "dept": j["dept"],
             "location": j["location"],
             "employment_type": j["type"],
+            "company_id": j.get("company_id") or "comp-evalix",
+            "company_name": j.get("company_name") or "Evalix AI",
             "status": STATUS_MAP.get(j["status"], "OPEN"),
             "posted_days_ago": int(j["posted"].split("d")[0] or 0),
             "pipeline": j["pipeline"],
@@ -356,6 +371,8 @@ def main() -> None:
             "email": c["email"],
             "role": c["role"],
             "job_id": c["jobId"],
+            "company_id": c.get("company_id") or "comp-evalix",
+            "company_name": c.get("company_name") or "Evalix AI",
             "location": c["location"],
             "applied_days_ago": c["appliedDays"],
             "updated_minutes_ago": parse_updated(c["updated"]),

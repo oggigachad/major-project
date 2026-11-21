@@ -1,0 +1,66 @@
+{
+  "stage": "interview",
+  "title": "EvalixAI Complete Platform Remediation & Production Hardening",
+  "goalSlug": "fix-all-issues",
+  "questions": [
+    {
+      "id": "scope-security",
+      "prompt": "What security and authentication features should be completed?",
+      "description": "Evaluate remaining gaps from IEEE SRS FR-7.1 - FR-7.8 and SEC-001 - SEC-016.",
+      "answerMode": "multi-custom",
+      "recommendedAnswer": "Implement email verification tokens, MFA/TOTP enrollment with QR code, and nonce-based strict CSP.",
+      "recommendedOptionIds": ["email-verify", "mfa-totp", "strict-csp", "oauth-google"],
+      "options": [
+        { "id": "email-verify", "label": "Email Verification Tokens (FR-7.2 / SEC-001)" },
+        { "id": "mfa-totp", "label": "Multi-Factor Authentication (TOTP / QR code) (FR-7.4)" },
+        { "id": "strict-csp", "label": "Strict Nonce-based CSP without unsafe-inline (SEC-004)" },
+        { "id": "oauth-google", "label": "Google / LinkedIn OAuth 2.0 Callbacks (FR-7.1)" }
+      ],
+      "required": true
+    },
+    {
+      "id": "scope-screening",
+      "prompt": "What resume parsing and screening capabilities are required?",
+      "description": "Evaluate FR-1.1 - FR-1.11 requirements for the screening engine.",
+      "answerMode": "multi-custom",
+      "recommendedAnswer": "Keyword stuffing heuristic detector, cross-job deduplication, and retry queues.",
+      "recommendedOptionIds": ["keyword-stuffing", "candidate-dedup", "async-retry"],
+      "options": [
+        { "id": "keyword-stuffing", "label": "Keyword Stuffing & Zero-Font Anomaly Detection (FR-1.8)" },
+        { "id": "candidate-dedup", "label": "Cross-Job Candidate Deduplication (FR-1.10)" },
+        { "id": "async-retry", "label": "Asynchronous Background Task Retry Queue on LLM Timeout (FR-1.11)" }
+      ],
+      "required": true
+    },
+    {
+      "id": "scope-assessment-interview",
+      "prompt": "What interactive assessment and interview enhancements are needed?",
+      "description": "Interactive proctoring, code execution, and conversational interview rooms.",
+      "answerMode": "multi-custom",
+      "recommendedAnswer": "Dynamic MCQ option shuffling, live WebRTC audio/speech transcription, per-question timers, and code complexity metrics.",
+      "recommendedOptionIds": ["option-shuffle", "webrtc-audio", "question-timer", "complexity-metrics"],
+      "options": [
+        { "id": "option-shuffle", "label": "Dynamic MCQ & Option Shuffling per Candidate (FR-2.6)" },
+        { "id": "webrtc-audio", "label": "WebRTC Media Stream Capture & Whisper STT (FR-3.2, FR-3.4)" },
+        { "id": "question-timer", "label": "Per-Question 2-Minute Response Countdown Timers (FR-3.3)" },
+        { "id": "complexity-metrics", "label": "Static AST Code Complexity & Plagiarism Detection (FR-4.6, FR-4.7)" }
+      ],
+      "required": true
+    },
+    {
+      "id": "scope-analytics-automation",
+      "prompt": "What recruiter analytics and automation workflows should be expanded?",
+      "description": "Evaluate FR-5.1 - FR-6.10 pipeline velocity and decision support.",
+      "answerMode": "multi-custom",
+      "recommendedAnswer": "Live weight tuning simulation sandbox, autopilot auto-advancement cutoffs, and transactional emails.",
+      "recommendedOptionIds": ["weight-sandbox", "auto-advance-rules", "transactional-mailer"],
+      "options": [
+        { "id": "weight-sandbox", "label": "Real-Time Weight Tuning Simulation Sandbox UI (FR-5.7)" },
+        { "id": "auto-advance-rules", "label": "Autopilot Cutoff Auto-Advancement Engine (FR-6.3)" },
+        { "id": "transactional-mailer", "label": "Automated Transactional Mailer on Link Generation (FR-6.4)" }
+      ],
+      "required": true
+    }
+  ]
+}
+

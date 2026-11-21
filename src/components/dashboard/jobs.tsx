@@ -28,7 +28,7 @@ import { STAGE_FLOW, STAGE_META, type Job, type ScreenResult } from "./data";
 const SEGMENT_COLORS = ["#e5e2d2", "#d4d9b4", "#98a465", "#6f7c3d", "#1d1b15"];
 
 /* ------------------------------------------------------------------ */
-/* AI screening modal — semantic candidate ranking (Qdrant)            */
+/* AI screening modal — semantic candidate ranking                     */
 /* ------------------------------------------------------------------ */
 
 function ScreenModal({ job, onClose }: { job: Job; onClose: () => void }) {
@@ -79,13 +79,13 @@ function ScreenModal({ job, onClose }: { job: Job; onClose: () => void }) {
       >
         <div className="flex items-start justify-between gap-4 border-b border-[#e5e2d2] p-5">
           <div>
-            <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6f7c3d]">
+            <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4d5726]">
               <Sparkles className="size-3.5" /> AI semantic screening
             </p>
             <h3 className="mt-1 font-serif-display text-[21px] leading-tight text-[#1d1b15]">
               {job.title}
             </h3>
-            <p className="mt-0.5 text-[12.5px] text-[#8a8578]">
+            <p className="mt-0.5 text-[12.5px] text-[#5c584f]">
               Ranked by semantic similarity between the role and every candidate profile
             </p>
           </div>
@@ -93,7 +93,7 @@ function ScreenModal({ job, onClose }: { job: Job; onClose: () => void }) {
             type="button"
             onClick={onClose}
             aria-label="Close screening results"
-            className="grid size-8 shrink-0 place-items-center rounded-lg text-[#8a8578] transition-colors hover:bg-[#eeece1] hover:text-[#1d1b15]"
+            className="grid size-8 shrink-0 place-items-center rounded-lg text-[#5c584f] transition-colors hover:bg-[#eeece1] hover:text-[#1d1b15]"
           >
             <X className="size-4" />
           </button>
@@ -106,15 +106,15 @@ function ScreenModal({ job, onClose }: { job: Job; onClose: () => void }) {
             </div>
           )}
           {!error && results === null && (
-            <div className="flex flex-col items-center gap-3 py-12 text-[#8a8578]">
-              <Loader2 className="size-6 animate-spin text-[#6f7c3d]" />
-              <p className="text-[13.5px]">Embedding candidate profiles…</p>
+            <div className="flex flex-col items-center gap-3 py-12 text-[#5c584f]">
+              <Loader2 className="size-6 animate-spin text-[#4d5726]" />
+              <p className="text-[13.5px]">Ranking applicants...</p>
             </div>
           )}
           {results !== null && results.length === 0 && (
             <div className="grid place-items-center gap-2 py-12 text-center">
-              <ScanSearch className="size-6 text-[#8a8578]" />
-              <p className="text-[13.5px] text-[#8a8578]">
+              <ScanSearch className="size-6 text-[#5c584f]" />
+              <p className="text-[13.5px] text-[#5c584f]">
                 No candidates to screen yet — publish the role and let applicants flow in.
               </p>
             </div>
@@ -135,15 +135,15 @@ function ScreenModal({ job, onClose }: { job: Job; onClose: () => void }) {
                   <span className="block truncate text-[14px] font-semibold text-[#1d1b15]">
                     {r.name}
                   </span>
-                  <span className="block truncate text-[12px] capitalize text-[#8a8578]">
+                  <span className="block truncate text-[12px] capitalize text-[#5c584f]">
                     {r.role} · {r.stage}
                   </span>
                 </span>
                 <span className="shrink-0 text-right">
-                  <span className="block font-serif-display text-[19px] tabular-nums leading-none text-[#6f7c3d]">
+                  <span className="block font-serif-display text-[19px] tabular-nums leading-none text-[#4d5726]">
                     {r.score}
                   </span>
-                  <span className="block text-[10.5px] uppercase tracking-wide text-[#8a8578]">
+                  <span className="block text-[10.5px] uppercase tracking-wide text-[#5c584f]">
                     match {r.match}
                   </span>
                 </span>
@@ -153,15 +153,14 @@ function ScreenModal({ job, onClose }: { job: Job; onClose: () => void }) {
         </div>
 
         <div className="flex items-center justify-between border-t border-[#e5e2d2] bg-[#faf8ef] px-5 py-3">
-          <p className="flex items-center gap-1.5 text-[11.5px] text-[#8a8578]">
-            <Database className="size-3.5" />
-            engine: <span className="font-semibold text-[#55524a]">{engine || "…"}</span>
-            {engine === "qdrant" ? " · vector search" : " · lexical fallback"}
+          <p className="flex items-center gap-1.5 text-[11.5px] text-[#5c584f]">
+            <Sparkles className="size-3.5 text-[#4d5726]" />
+            ranking: <span className="font-semibold text-[#55524a]">{engine?.includes("qdrant") ? "Semantic match" : "Skills and experience match"}</span>
           </p>
           <Link
             href="/dashboard/candidates"
             onClick={onClose}
-            className="inline-flex items-center gap-1 text-[13px] font-medium text-[#6f7c3d] transition-colors hover:text-[#5a662f]"
+            className="inline-flex items-center gap-1 text-[13px] font-medium text-[#4d5726] transition-colors hover:text-[#5a662f]"
           >
             Review candidates <ChevronRight className="size-4" />
           </Link>
@@ -197,7 +196,7 @@ export function Jobs() {
           whileTap={{ scale: 0.97 }}
           transition={{ type: "spring", stiffness: 380, damping: 22 }}
           onClick={() => setNewJobOpen(true)}
-          className="inline-flex h-11 items-center gap-2 rounded-full bg-[#6f7c3d] px-5 text-[14px] font-medium text-white transition-colors hover:bg-[#5a662f]"
+          className="inline-flex h-11 items-center gap-2 rounded-full bg-[#58632e] px-5 text-[14px] font-medium text-white transition-colors hover:bg-[#5a662f]"
         >
           <Plus className="size-4" />
           New job
@@ -214,12 +213,12 @@ export function Jobs() {
 
       {!loading && jobs.length === 0 && (
         <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-[#d9d5c3] bg-[#fffdf7] py-16 text-center">
-          <span className="grid size-12 place-items-center rounded-2xl bg-[#eeece1] text-[#8a8578]">
+          <span className="grid size-12 place-items-center rounded-2xl bg-[#eeece1] text-[#5c584f]">
             <Plus className="size-5" />
           </span>
           <div>
             <p className="font-serif-display text-[17px] text-[#1d1b15]">No roles yet</p>
-            <p className="mt-1 text-[13px] text-[#8a8578]">
+            <p className="mt-1 text-[13px] text-[#5c584f]">
               Publish your first job — EvalixAI starts screening applicants automatically.
             </p>
           </div>
@@ -240,10 +239,27 @@ export function Jobs() {
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h3 className="font-serif-display text-[20px] leading-tight text-[#1d1b15]">
-                    {job.title}
-                  </h3>
-                  <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-[#8a8578]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-serif-display text-[20px] leading-tight text-[#1d1b15]">
+                      {job.title}
+                    </h3>
+                    {job.companyName && (
+                      <span className="inline-flex items-center gap-1.5 rounded-md bg-[#eeece1] px-2 py-0.5 text-[10.5px] font-semibold text-[#454e1e]">
+                        {job.companyLogoUrl && (
+                          <img
+                            src={job.companyLogoUrl}
+                            alt={job.companyName}
+                            className="size-3.5 rounded object-contain"
+                          />
+                        )}
+                        {job.companyName}
+                        {job.companyId && (
+                          <span className="font-mono text-[9px] text-[#6b5d21]">({job.companyId})</span>
+                        )}
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-[#5c584f]">
                     <span className="font-medium text-[#55524a]">{job.dept}</span>
                     <span aria-hidden>·</span>
                     <span className="inline-flex items-center gap-1">
@@ -258,7 +274,7 @@ export function Jobs() {
                     "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-semibold",
                     job.status === "open"
                       ? "bg-[#e9ecd2] text-[#5a662f]"
-                      : "bg-[#f1ecd7] text-[#7a6d2f]"
+                      : "bg-[#f1ecd7] text-[#5c5120]"
                   )}
                 >
                   {job.status === "paused" && <Pause className="size-3" />}
@@ -267,12 +283,12 @@ export function Jobs() {
               </div>
 
               <div className="mt-4 flex items-center gap-2 text-[13px] text-[#55524a]">
-                <Users className="size-4 text-[#8a8578]" />
+                <Users className="size-4 text-[#5c584f]" />
                 <span>
                   <span className="font-semibold tabular-nums text-[#1d1b15]">{total}</span> candidates
                 </span>
                 <span className="text-[#c2bda9]">·</span>
-                <span className="text-[12.5px] text-[#8a8578]">posted {job.posted}</span>
+                <span className="text-[12.5px] text-[#5c584f]">posted {job.posted}</span>
               </div>
 
               {/* Pipeline segments */}
@@ -292,7 +308,7 @@ export function Jobs() {
                 </div>
                 <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1">
                   {job.pipeline.map((count, i) => (
-                    <span key={i} className="inline-flex items-center gap-1.5 text-[11.5px] text-[#8a8578]">
+                    <span key={i} className="inline-flex items-center gap-1.5 text-[11.5px] text-[#5c584f]">
                       <span className="size-1.5 rounded-full" style={{ background: SEGMENT_COLORS[i] }} />
                       {STAGE_META[STAGE_FLOW[i]].label}
                       <span className="font-semibold tabular-nums text-[#55524a]">{count}</span>
@@ -302,14 +318,14 @@ export function Jobs() {
               </div>
 
               <div className="mt-5 flex items-center justify-between border-t border-[#e5e2d2] pt-4">
-                <p className="text-[12.5px] text-[#8a8578]">
+                <p className="text-[12.5px] text-[#5c584f]">
                   {job.pipeline[3]} in offer stage · {job.pipeline[4]} hired
                 </p>
                 <span className="inline-flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => setScreenJob(job)}
-                    className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#6f7c3d] transition-colors hover:text-[#5a662f]"
+                    className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#4d5726] transition-colors hover:text-[#5a662f]"
                   >
                     <Sparkles className="size-3.5" />
                     AI screen
@@ -317,7 +333,7 @@ export function Jobs() {
                   <Link
                     href="/dashboard/candidates"
                     aria-label={`Go to candidates for ${job.title}`}
-                    className="grid size-7 place-items-center rounded-full text-[#6f7c3d] transition-colors hover:bg-[#dde0b8]"
+                    className="grid size-7 place-items-center rounded-full text-[#4d5726] transition-colors hover:bg-[#dde0b8]"
                   >
                     <ChevronRight className="size-4" />
                   </Link>

@@ -1,27 +1,26 @@
 import { Navbar } from "@/components/landing/navbar";
 import { Hero } from "@/components/landing/hero";
-import { LogoBand } from "@/components/landing/logo-band";
 import { TabsSection } from "@/components/landing/tabs-section";
-import { MemorySection } from "@/components/landing/memory-section";
-import { Testimonials } from "@/components/landing/testimonials";
 import { Features } from "@/components/landing/features";
-import { McpSection } from "@/components/landing/mcp-section";
 import { FinalCta } from "@/components/landing/final-cta";
+import { ContactSection } from "@/components/landing/contact-section";
 import { Footer } from "@/components/landing/footer";
+
+// Testimonials, the customer-logo band, the "EvalixAI Chat" memory section
+// and the integrations (MCP) section are intentionally not mounted: they
+// showed invented customers/quotes and features that don't exist yet.
+// Bring them back only with real, permissioned content.
 
 export default function Home() {
   return (
     <div className="flex min-h-screen flex-col overflow-x-clip bg-[#f4f2ea]">
       <Navbar />
-      <main className="flex-1">
+      <main id="main-content" className="flex-1">
         <Hero />
-        <LogoBand />
         <TabsSection />
-        <MemorySection />
-        <Testimonials />
         <Features />
-        <McpSection />
         <FinalCta />
+        <ContactSection />
       </main>
       <Footer />
     </div>

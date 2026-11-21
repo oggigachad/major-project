@@ -27,6 +27,10 @@ def redis_from(request: Request):
 async def get_payload(request: Request) -> Dict[str, Any]:
     token = request.cookies.get(settings.access_cookie)
     if not token:
+        auth_header = request.headers.get("authorization")
+        if auth_header and auth_header.lower().startswith("bearer "):
+            token = auth_header[7:].strip()
+    if not token:
         raise ApiError(401, "Authentication required", code="unauthenticated")
     claims = verify_access_token(token)
     if not claims or not claims.get("sid"):

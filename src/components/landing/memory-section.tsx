@@ -132,7 +132,7 @@ export function MemorySection() {
                 </li>
               ))}
             </ul>
-            <p className="mt-8 inline-flex items-center gap-2 text-[14px] font-medium text-[#6f7c3d]">
+            <p className="mt-8 inline-flex items-center gap-2 text-[14px] font-medium text-[#5a662f]">
               <BarChart3 className="size-4" />
               Rank candidates with data-driven hiring analytics
             </p>

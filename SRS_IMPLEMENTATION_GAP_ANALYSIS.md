@@ -2,14 +2,14 @@
 
 **Document Version:** 1.0.0  
 **Target Specification:** EvalixAI Software Requirements Specification (IEEE Std 830-1998)  
-**Evaluated Codebase:** `evalixai-fastapi-mongodb` (FastAPI, Next.js 16, MongoDB 7, Redis 7, Qdrant, SeaweedFS S3)  
+**Evaluated Codebase:** `evalixai` (FastAPI, Next.js 16, MongoDB 7, Redis 7, Qdrant, SeaweedFS S3)  
 **Audit Date:** September 20, 2026  
 
 ---
 
 ## 1. Executive Summary & Architectural Overview
 
-The EvalixAI codebase represents an asynchronous, microservice-inspired architecture featuring a **FastAPI** backend, **Next.js 16 (App Router)** frontend, **MongoDB 7** (primary document database), **Redis 7** (sessions, rate limits, and stats cache), **Qdrant** (vector database for semantic screening), and **SeaweedFS / S3** (object storage).
+The EvalixAI codebase represents an asynchronous, microservice-inspired architecture featuring a **FastAPI** backend, **Next.js 16 (App Router)** frontend, **MongoDB 7** (primary document database), **Redis 7** (sessions, rate limits, and stats cache), **Qdrant** (vector database for semantic screening), and minio S3** (object storage).
 
 ### Architecture Alignment Notice:
 * The SRS document mentions a PostgreSQL 16 + Prisma ORM model in Section 2.5 and Appendix B, whereas this repository implements the **FastAPI + MongoDB (Motor) + Qdrant + Redis** product architecture. The document schemas, entity relationships, and API endpoints map directly between the relational entities in the SRS and the MongoDB collections in this repository.

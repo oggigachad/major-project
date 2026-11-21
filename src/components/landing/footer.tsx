@@ -1,8 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { motion } from "framer-motion";
-import { Linkedin, Twitter, Youtube } from "lucide-react";
+import { Linkedin, Mail, MessageCircle, Phone, Twitter, Youtube } from "lucide-react";
 import { EvalixLogo, EASE } from "./shared";
+import { SITE, telHref, whatsappHref } from "@/lib/site";
+import { openConsentSettings } from "@/components/site/consent";
 
 const FOOTER_COLUMNS: {
   heading: string;
@@ -11,44 +14,39 @@ const FOOTER_COLUMNS: {
   {
     heading: "Product",
     links: [
-      { label: "Resume screening", href: "#features" },
-      { label: "Assessments", href: "#assessments" },
-      { label: "AI interviews", href: "#interviews" },
-      { label: "Coding sandbox", href: "#sandbox" },
-      { label: "Analytics", href: "#analytics" },
-    ],
-  },
-  {
-    heading: "Use cases",
-    links: [
-      { label: "For engineering hires", href: "#sandbox" },
-      { label: "For startup hiring", href: "#testimonials" },
-      { label: "For small businesses", href: "#testimonials" },
-      { label: "Without an HR team", href: "#features" },
-      { label: "Enterprise", href: "#testimonials" },
+      { label: "Resume screening", href: "/#features" },
+      { label: "Assessments", href: "/#assessments" },
+      { label: "AI interviews", href: "/#interviews" },
+      { label: "Coding assessments", href: "/#coding" },
+      { label: "Analytics", href: "/#analytics" },
     ],
   },
   {
     heading: "Company",
     links: [
-      { label: "Customers", href: "#testimonials" },
-      { label: "Pricing", href: "#pricing" },
-      { label: "Blog", href: "#" },
-      { label: "Careers", href: "#" },
-      { label: "Press", href: "#" },
+      { label: "Careers", href: "/careers" },
+      { label: "Pricing", href: "/#pricing" },
+      { label: "Contact us", href: "/#contact" },
+      { label: "Sign in", href: "/login" },
+      { label: "Create an account", href: "/signup" },
     ],
   },
   {
-    heading: "Resources",
+    heading: "Legal",
     links: [
-      { label: "Help centre", href: "#" },
-      { label: "Security", href: "#" },
-      { label: "Startup program", href: "#" },
-      { label: "Student program", href: "#" },
-      { label: "Terms & privacy", href: "#" },
+      { label: "Privacy policy", href: "/privacy" },
+      { label: "Terms of service", href: "/terms" },
+      { label: "Refund policy", href: "/refund" },
+      { label: "Cookie policy", href: "/cookies" },
     ],
   },
 ];
+
+const SOCIALS = [
+  { icon: Linkedin, label: "EvalixAI on LinkedIn", href: SITE.social.linkedin },
+  { icon: Twitter, label: "EvalixAI on X (Twitter)", href: SITE.social.x },
+  { icon: Youtube, label: "EvalixAI on YouTube", href: SITE.social.youtube },
+].filter((s) => s.href);
 
 const WORDMARK = "EvalixAI";
 
@@ -69,26 +67,26 @@ export function Footer() {
               The end-to-end AI hiring engine for startups and small
               businesses.
             </p>
-            <p className="mt-3 max-w-[220px] text-[13px] italic leading-relaxed text-[#55524a]">
+            <p className="mt-3 max-w-[220px] text-[13px] italic leading-relaxed text-[#a39e8f]">
               Born as an academic project in AI assessment and proctoring —
               now a full hiring pipeline.
             </p>
-            <div className="mt-6 flex gap-2">
-              {[
-                { icon: Linkedin, label: "LinkedIn" },
-                { icon: Twitter, label: "X (Twitter)" },
-                { icon: Youtube, label: "YouTube" },
-              ].map(({ icon: Icon, label }) => (
-                <a
-                  key={label}
-                  href="#"
-                  aria-label={label}
-                  className="grid size-9 place-items-center rounded-full border border-white/15 text-[#b8b3a2] transition-all duration-300 hover:-translate-y-0.5 hover:border-[#dde0b8]/60 hover:text-[#f4f2ea]"
-                >
-                  <Icon className="size-4" />
-                </a>
-              ))}
-            </div>
+            {SOCIALS.length > 0 && (
+              <div className="mt-6 flex gap-2">
+                {SOCIALS.map(({ icon: Icon, label, href }) => (
+                  <a
+                    key={label}
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={label}
+                    className="grid size-11 place-items-center rounded-full border border-white/15 text-[#b8b3a2] transition-all duration-300 hover:-translate-y-0.5 hover:border-[#dde0b8]/60 hover:text-[#f4f2ea]"
+                  >
+                    <Icon className="size-4" aria-hidden />
+                  </a>
+                ))}
+              </div>
+            )}
           </motion.div>
 
           {FOOTER_COLUMNS.map((col, i) => (
@@ -101,23 +99,79 @@ export function Footer() {
               transition={{ duration: 0.6, delay: 0.08 + i * 0.08, ease: EASE }}
               className="text-[14px]"
             >
-              <p className="text-[12.5px] font-semibold uppercase tracking-[0.12em] text-[#55524a]">
+              <p className="text-[12.5px] font-semibold uppercase tracking-[0.12em] text-[#a39e8f]">
                 {col.heading}
               </p>
               <ul className="mt-4 space-y-2.5">
                 {col.links.map((link) => (
                   <li key={link.label}>
-                    <a
+                    <Link
                       href={link.href}
-                      className="transition-colors duration-200 hover:text-[#f4f2ea]"
+                      className="inline-block py-0.5 transition-colors duration-200 hover:text-[#f4f2ea]"
                     >
                       {link.label}
-                    </a>
+                    </Link>
                   </li>
                 ))}
+                {col.heading === "Legal" && SITE.gaId && (
+                  <li>
+                    <button
+                      type="button"
+                      onClick={openConsentSettings}
+                      className="inline-block py-0.5 text-left transition-colors duration-200 hover:text-[#f4f2ea]"
+                    >
+                      Cookie settings
+                    </button>
+                  </li>
+                )}
               </ul>
             </motion.nav>
           ))}
+
+          {(SITE.contactEmail || SITE.phone || SITE.whatsapp) && (
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, margin: "-60px" }}
+              transition={{ duration: 0.6, delay: 0.32, ease: EASE }}
+              className="text-[14px]"
+            >
+              <p className="text-[12.5px] font-semibold uppercase tracking-[0.12em] text-[#a39e8f]">
+                Get in touch
+              </p>
+              <address className="mt-4 space-y-2.5 not-italic">
+                {SITE.contactEmail && (
+                  <a
+                    href={`mailto:${SITE.contactEmail}`}
+                    className="flex items-center gap-2 py-0.5 break-all transition-colors duration-200 hover:text-[#f4f2ea]"
+                  >
+                    <Mail className="size-4 shrink-0" aria-hidden />
+                    {SITE.contactEmail}
+                  </a>
+                )}
+                {SITE.phone && (
+                  <a
+                    href={telHref(SITE.phone)}
+                    className="flex items-center gap-2 py-0.5 transition-colors duration-200 hover:text-[#f4f2ea]"
+                  >
+                    <Phone className="size-4 shrink-0" aria-hidden />
+                    {SITE.phone}
+                  </a>
+                )}
+                {SITE.whatsapp && (
+                  <a
+                    href={whatsappHref(SITE.whatsapp)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-2 py-0.5 transition-colors duration-200 hover:text-[#f4f2ea]"
+                  >
+                    <MessageCircle className="size-4 shrink-0" aria-hidden />
+                    WhatsApp us
+                  </a>
+                )}
+              </address>
+            </motion.div>
+          )}
         </div>
 
         {/* Giant wordmark — letters rise in sequence */}
@@ -139,8 +193,10 @@ export function Footer() {
         </div>
 
         <div className="flex flex-col items-center justify-between gap-3 border-t border-white/10 py-6 text-[13px] sm:flex-row">
-          <p>© {new Date().getFullYear()} EvalixAI Labs, Inc.</p>
-          <p className="font-serif-display italic text-[#55524a]">
+          <p>
+            © {new Date().getFullYear()} {SITE.legalName}. All rights reserved.
+          </p>
+          <p className="font-serif-display italic text-[#a39e8f]">
             Made for teams that hire fast.
           </p>
         </div>

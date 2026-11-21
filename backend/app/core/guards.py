@@ -32,25 +32,54 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+_MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+def _is_trusted_source(source_url: str, host_header: str) -> bool:
+    try:
+        parsed = urlparse(source_url)
+    except Exception:
+        return False
+    if not parsed.scheme or not parsed.hostname:
+        return False
+    host_name = (host_header or "").split(":")[0]
+    if host_name and parsed.hostname == host_name:
+        return True
+    normalized_origin = f"{parsed.scheme}://{parsed.netloc}".rstrip("/")
+    return normalized_origin in settings.frontend_origins_list
+
+
 def origin_allowed(request: Request) -> bool:
     """CSRF defense-in-depth for state-changing verbs.
 
-    Auth cookies are SameSite=Lax (which already blocks cross-site POSTs);
-    additionally, when a browser sends an Origin header its HOSTNAME must
-    either match the request host (ports ignored — reverse proxies like the
-    sandbox gateway forward the host without its port, and our own frontend
-    may live on a different port) or be explicitly allow-listed in
-    FRONTEND_ORIGINS. Non-browser clients (no Origin header) pass through.
+    - Requests authenticated with an explicit `Authorization: Bearer ...` header
+      are immune to browser cookie-ambient CSRF and are allowed when no bad
+      Origin is sent.
+    - State-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) carrying auth
+      cookies (`evalix_at` or `evalix_rt`) MUST present a trusted `Origin` or
+      `Referer` header matching either the request host or `FRONTEND_ORIGINS`.
+    - Anonymous endpoints (e.g. login/register before cookies exist) still
+      reject untrusted `Origin`/`Referer` headers when present.
     """
-    origin = request.headers.get("origin")
-    if not origin:
-        return True
+    auth_header = request.headers.get("authorization") or ""
+    has_bearer = auth_header.lower().startswith("bearer ") and len(auth_header.strip()) > 7
+    has_auth_cookie = bool(
+        request.cookies.get(settings.access_cookie)
+        or request.cookies.get(settings.refresh_cookie)
+    )
     host = request.headers.get("host", "")
-    try:
-        origin_host = urlparse(origin).hostname or ""
-    except Exception:
+
+    origin = request.headers.get("origin")
+    if origin and origin != "null":
+        return _is_trusted_source(origin, host)
+    if origin == "null":
+        return has_bearer and not False
+
+    referer = request.headers.get("referer")
+    if referer:
+        return _is_trusted_source(referer, host)
+
+    if request.method.upper() in _MUTATING_METHODS and has_auth_cookie and not has_bearer:
         return False
-    host_name = host.split(":")[0]
-    if origin_host and origin_host == host_name:
-        return True
-    return origin.rstrip("/") in settings.frontend_origins_list
+
+    return True

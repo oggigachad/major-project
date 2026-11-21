@@ -1,0 +1,89 @@
+{
+  "stage": "facts",
+  "title": "EvalixAI Comprehensive System Facts & Verification Criteria",
+  "goalSlug": "fix-all-issues",
+  "showAccepted": true,
+  "facts": [
+    {
+      "id": "fact-storage-minio",
+      "text": "Storage layer uses official MinIO Inc. container (ports 9000/9001) with dual-mode resilience (presigned S3 SigV4 + direct multipart fallback). SeaweedFS is completely decommissioned.",
+      "accepted": true,
+      "removed": false,
+      "recommendedAutomatedVerification": true,
+      "automatedVerification": true
+    },
+    {
+      "id": "fact-multitenancy-company-id",
+      "text": "Every job, recruiter account, and candidate application carries a company_id and company_name workspace tag. All candidate and recruiter views filter strictly by company workspace.",
+      "accepted": true,
+      "removed": false,
+      "recommendedAutomatedVerification": true,
+      "automatedVerification": true
+    },
+    {
+      "id": "fact-realtime-websocket-auth",
+      "text": "WebSocket endpoint /api/v1/ws authenticates via HttpOnly JWT cookie and Bearer query param, validates client Origin, and filters event distribution via _can_receive to prevent PII leakage.",
+      "accepted": true,
+      "removed": false,
+      "recommendedAutomatedVerification": true,
+      "automatedVerification": true
+    },
+    {
+      "id": "fact-zero-fake-scores",
+      "text": "Candidates without an uploaded resume receive status 'awaiting_resume' and 0 score. No synthetic or hallucinated scores are assigned without actual document extraction.",
+      "accepted": true,
+      "removed": false,
+      "recommendedAutomatedVerification": true,
+      "automatedVerification": true
+    },
+    {
+      "id": "fact-keyword-stuffing-heuristics",
+      "text": "FR-1.8: Resume extraction must inspect term frequencies, repetition density, and prompt injection patterns to flag keyword stuffing and zero-font anomalies.",
+      "accepted": true,
+      "removed": false,
+      "recommendedAutomatedVerification": true,
+      "automatedVerification": true
+    },
+    {
+      "id": "fact-dynamic-assessment-shuffling",
+      "text": "FR-2.6: Technical assessment engine must dynamically permute questions and MCQ option order per candidate session seed, preventing screen-sharing collusion.",
+      "accepted": true,
+      "removed": false,
+      "recommendedAutomatedVerification": true,
+      "automatedVerification": true
+    },
+    {
+      "id": "fact-interview-timer-and-stt",
+      "text": "FR-3.3 & FR-3.4: AI interview cockpit requires a per-question 2-minute countdown timer with auto-advance and browser Web Speech STT fallback with PII redaction.",
+      "accepted": true,
+      "removed": false,
+      "recommendedAutomatedVerification": true,
+      "automatedVerification": true
+    },
+    {
+      "id": "fact-sandbox-ast-complexity",
+      "text": "FR-4.6 & FR-4.7: Code execution sandbox must compute AST metrics (cyclomatic complexity, LOC, function count, token hash) and return them in test execution results.",
+      "accepted": true,
+      "removed": false,
+      "recommendedAutomatedVerification": true,
+      "automatedVerification": true
+    },
+    {
+      "id": "fact-interactive-weight-sandbox",
+      "text": "FR-5.7: Recruiter analytics dashboard must provide an interactive weight simulation slider (Screening vs Assessment vs Interview) with real-time composite score recalculation.",
+      "accepted": true,
+      "removed": false,
+      "recommendedAutomatedVerification": true,
+      "automatedVerification": true
+    },
+    {
+      "id": "fact-auth-email-verify-mfa",
+      "text": "FR-7.2 & FR-7.4: Platform authentication must include email verification tokens (request/confirm endpoints) and TOTP MFA setup/verification.",
+      "accepted": true,
+      "removed": false,
+      "recommendedAutomatedVerification": true,
+      "automatedVerification": true
+    }
+  ]
+}
+

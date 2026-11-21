@@ -13,23 +13,40 @@ from app.services.evalix_screening.extractor import extract_resume_text
 from app.services.evalix_screening.profile_parser import parse_job_profile, parse_resume_profile
 from app.services.evalix_screening.matcher import match_candidate_to_job
 from app.services.evalix_screening.llm_screener import screen_candidate_llm
-from app.services.screen_service import upsert_candidate_vector
+from app.services.screen_service import upsert_candidate_vector, screen_single_candidate
 
 from app.api.deps import db_from, get_payload, redis_from
 from app.api.v1.ws import broadcast_ws_event
+from app.core.access import is_candidate, owns_candidate
 from app.core.config import get_settings
 from app.core.guards import ApiError, origin_allowed
-from app.schemas.requests import CandidateCreateIn, ShortlistIn, StageActionIn
+from app.core.rate_limit import parse_rule, rate_limit
+from app.db.mongo import user_public
+from app.schemas.requests import (
+    ApplyIn,
+    BatchStageActionIn,
+    CandidateCreateIn,
+    CandidateProfileUpdateIn,
+    CandidateStagePatchIn,
+    ShortlistIn,
+    StageActionIn,
+)
 from app.serializers import serialize_candidate
 from app.services import auth_service
+from app.services.pipeline import notify_recruiters, publish_candidate, utcnow
 from app.services.stats_service import get_stats, invalidate_stats_cache
 
 settings = get_settings()
 router = APIRouter(prefix="/candidates", tags=["candidates"])
 
 STAGES = ["screening", "assessment", "interview", "offer", "hired", "rejected"]
-SORTS = ["match", "recent", "name"]
+SORTS = ["match", "composite", "recent", "name"]
 FLOW = ["SCREENING", "ASSESSMENT", "INTERVIEW", "OFFER", "HIRED"]
+
+
+def _require_recruiter(claims: Dict[str, Any]) -> None:
+    if (claims.get("role") or "").upper() == "CANDIDATE":
+        raise ApiError(403, "Recruiter access required")
 
 
 
@@ -39,35 +56,521 @@ async def list_candidates(
     search: str = Query(default="", max_length=120),
     stage: str = Query(default="all"),
     sort: str = Query(default="match"),
+    job_id: str = Query(default="", max_length=80),
+    min_score: int = Query(default=0, ge=0, le=100),
+    skill: str = Query(default="", max_length=60),
+    location: str = Query(default="", max_length=80),
+    scope: str = Query(default="personal", max_length=20),
+    page: int = Query(default=1, ge=1),
+    limit: Optional[int] = Query(default=None, ge=1, le=500),
     claims: Dict[str, Any] = Depends(get_payload),
 ):
+    _require_recruiter(claims)
     db = db_from(request)
 
     if sort not in SORTS:
-        raise ApiError(400, f"Invalid sort — use one of {', '.join(SORTS)}")
+        raise ApiError(400, f"Invalid sort. Use one of {', '.join(SORTS)}")
     if stage != "all" and stage not in STAGES:
-        raise ApiError(400, f"Invalid stage — use one of {', '.join(STAGES)}")
+        raise ApiError(400, f"Invalid stage. Use one of {', '.join(STAGES)}")
 
     query: Dict[str, Any] = {}
+    clauses: list = []
+
+    user_id = str(claims.get("sub") or "")
+    recruiter = await db.users.find_one({"id": user_id}) or {}
+    comp_id = recruiter.get("company_id") or claims.get("company_id")
+    comp_domain = recruiter.get("company_domain")
+
+    if str(scope).lower() == "company":
+        # Company Data scope: all candidates belonging to the recruiter's company
+        if comp_id or comp_domain:
+            comp_or = []
+            if comp_id:
+                comp_or.append({"company_id": comp_id})
+            if comp_domain:
+                comp_or.append({"company_domain": comp_domain})
+            company_job_slugs = [
+                j["slug"] async for j in db.jobs.find({"$or": comp_or}, {"slug": 1})
+            ]
+            if company_job_slugs:
+                comp_or.append({"job_id": {"$in": company_job_slugs}})
+            clauses.append({"$or": comp_or})
+    else:
+        # Personal scope (default): strictly only candidates created by this recruiter or applying to this recruiter's personal jobs!
+        personal_job_slugs = [
+            j["slug"] async for j in db.jobs.find({"created_by_id": user_id}, {"slug": 1})
+        ]
+        personal_or: list = [{"created_by_id": user_id}, {"created_by": user_id}]
+        if personal_job_slugs:
+            personal_or.append({"job_id": {"$in": personal_job_slugs}})
+        clauses.append({"$or": personal_or})
+
     if stage != "all":
         query["stage"] = stage.upper()
+    if job_id:
+        query["job_id"] = job_id
+    if min_score:
+        query["match"] = {"$gte": min_score}
     if search.strip():
-        rx = re.compile(re.escape(search.strip().lower()), re.IGNORECASE)
-        query["$or"] = [{"name": rx}, {"role": rx}, {"email": rx}]
+        rx = re.compile(re.escape(search.strip()), re.IGNORECASE)
+        clauses.append({"$or": [{"name": rx}, {"role": rx}, {"email": rx}]})
+    if skill.strip():
+        clauses.append({"matched": re.compile(f"^{re.escape(skill.strip())}$", re.IGNORECASE)})
+    if location.strip():
+        clauses.append({"location": re.compile(re.escape(location.strip()), re.IGNORECASE)})
+    if clauses:
+        query["$and"] = clauses
 
     order = (
-        [("match", -1)] if sort == "match"
-        else [("applied_days_ago", 1)] if sort == "recent"
+        [("composite_score", -1), ("match", -1)] if sort == "composite"
+        else [("match", -1)] if sort == "match"
+        else [("created_at", -1)] if sort == "recent"
         else [("name", 1)]
     )
+
+    if limit is not None:
+        total = await db.candidates.count_documents(query)
+        cursor = db.candidates.find(query).sort(order).skip((page - 1) * limit).limit(limit)
+        rows = [d async for d in cursor]
+        return {
+            "candidates": [serialize_candidate(r) for r in rows],
+            "total": total,
+            "page": page,
+            "pageSize": limit,
+        }
+
     rows = [d async for d in db.candidates.find(query).sort(order)]
 
     return {"candidates": [serialize_candidate(r) for r in rows], "total": len(rows)}
 
 
+async def _own_candidate(db, claims: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The signed-in candidate's most recent active record: linked by account, else by email."""
+    cand = await db.candidates.find_one(
+        {"user_id": claims.get("sub")},
+        sort=[("updated_at", -1), ("created_at", -1)],
+    )
+    if cand:
+        return cand
+    email = str(claims.get("email") or "").strip().lower()
+    cand = (
+        await db.candidates.find_one(
+            {"email": email},
+            sort=[("updated_at", -1), ("created_at", -1)],
+        )
+        if email
+        else None
+    )
+    if cand and not cand.get("user_id"):
+        await db.candidates.update_one({"slug": cand["slug"]}, {"$set": {"user_id": claims["sub"]}})
+        cand["user_id"] = claims["sub"]
+    return cand
+
+
+@router.get("/profile/me")
+async def get_my_candidate_profile(request: Request, claims: Dict[str, Any] = Depends(get_payload)):
+    """The signed-in candidate's application, with the links issued for them."""
+    db = db_from(request)
+    redis = redis_from(request)
+    user_doc = await db.users.find_one({"id": claims["sub"]})
+    user_info = user_public(user_doc)
+    cand = await _own_candidate(db, claims)
+    if not cand:
+        return {
+            "candidate": None,
+            "screening": None,
+            "user": user_info,
+            "assessment": None,
+            "assessment_id": None,
+            "assessment_status": None,
+            "interview": None,
+            "interview_session_id": None,
+            "interview_status": None,
+            "interview_feedback_shared": True,
+        }
+
+    cand_stage = str(cand.get("stage") or "").upper()
+    if cand_stage != "REJECTED" and (
+        cand_stage in ("ASSESSMENT", "INTERVIEW", "OFFER", "HIRED")
+        or int(cand.get("match") or 0) >= 50
+        or int(cand.get("resume_score") or 0) >= 50
+    ):
+        try:
+            from app.api.v1.assessments import ensure_candidate_assessment
+            await ensure_candidate_assessment(db, redis, cand)
+        except Exception:
+            pass
+    if cand_stage != "REJECTED" and (
+        cand_stage in ("INTERVIEW", "OFFER", "HIRED")
+        or int(cand.get("assessment_score") or 0) >= 50
+    ):
+        try:
+            from app.api.v1.interviews import ensure_candidate_interview
+            await ensure_candidate_interview(db, redis, cand)
+        except Exception:
+            pass
+
+    screening = await db.screening_results.find_one({"candidate_id": cand.get("slug")})
+    if screening:
+        screening.pop("_id", None)
+
+    active_assessment = await db.assessments.find_one(
+        {"candidate_id": cand.get("slug"), "status": {"$in": ["SCHEDULED", "IN_PROGRESS"]}},
+        sort=[("created_at", -1)],
+        projection={"_id": 0, "assessment_id": 1, "status": 1, "expires_at": 1, "time_limit_minutes": 1, "proctoring_enabled": 1, "score": 1, "total_score": 1, "format": 1},
+    )
+    latest_assessment = await db.assessments.find_one(
+        {"candidate_id": cand.get("slug")},
+        sort=[("created_at", -1)],
+        projection={"_id": 0, "assessment_id": 1, "status": 1, "expires_at": 1, "time_limit_minutes": 1, "proctoring_enabled": 1, "score": 1, "total_score": 1, "format": 1},
+    )
+    assessment = active_assessment or latest_assessment
+
+    active_interview = await db.interview_sessions.find_one(
+        {"candidate_id": cand.get("slug"), "status": {"$in": ["READY", "IN_PROGRESS"]}},
+        sort=[("created_at", -1)],
+        projection={"_id": 0, "session_id": 1, "status": 1, "modality": 1},
+    )
+    latest_interview = await db.interview_sessions.find_one(
+        {"candidate_id": cand.get("slug")},
+        sort=[("created_at", -1)],
+        projection={"_id": 0, "session_id": 1, "status": 1, "modality": 1},
+    )
+    interview = active_interview or latest_interview
+
+    shares_feedback = True
+    done = await db.interview_sessions.find_one(
+        {"candidate_id": cand.get("slug"), "status": "COMPLETED"}, sort=[("created_at", -1)]
+    )
+    if done:
+        shares_feedback = bool((done.get("config") or {}).get("share_feedback", True))
+
+    serialized = serialize_candidate(cand)
+    if not shares_feedback:
+        serialized["interview"] = None
+        serialized["interviewScorecard"] = None
+    return {
+        "candidate": serialized,
+        "screening": screening,
+        "user": user_info,
+        "assessment": assessment,
+        "assessment_id": assessment.get("assessment_id") if assessment else None,
+        "assessment_status": assessment.get("status") if assessment else None,
+        "interview": interview,
+        "interview_session_id": interview.get("session_id") if interview else None,
+        "interview_status": interview.get("status") if interview else None,
+        "interview_feedback_shared": shares_feedback,
+    }
+
+
+@router.patch("/profile/me")
+async def update_my_candidate_profile(
+    body: CandidateProfileUpdateIn,
+    request: Request,
+    claims: Dict[str, Any] = Depends(get_payload),
+):
+    """The candidate updates their contact information, skills, and resume."""
+    if not origin_allowed(request):
+        raise ApiError(403, "Cross-origin request rejected")
+    if not is_candidate(claims):
+        raise ApiError(403, "Only candidate accounts can update applicant profile")
+    db = db_from(request)
+    redis = redis_from(request)
+
+    user = await db.users.find_one({"id": claims["sub"]})
+    if not user:
+        raise ApiError(401, "Account no longer exists")
+
+    updates = {k: v for k, v in body.model_dump().items() if v is not None}
+    if not updates:
+        return {"status": "ok"}
+
+    now = utcnow()
+    updates["updated_at"] = now
+    await db.users.update_one({"id": user["id"]}, {"$set": updates})
+
+    cand = await _own_candidate(db, claims)
+    ser_cand = None
+    if cand:
+        cand_updates: Dict[str, Any] = {"updated_at": now}
+        if "name" in updates:
+            cand_updates["name"] = updates["name"]
+        if "phone" in updates:
+            cand_updates["phone"] = updates["phone"]
+        if "location" in updates:
+            cand_updates["location"] = updates["location"]
+        resume_newly_attached = False
+        if "resume_url" in updates and updates["resume_url"]:
+            # Once a resume is submitted for an application, it is locked for all time
+            # and must NOT be overwritten when the user changes their profile resume.
+            if not cand.get("resume_url") and not cand.get("resume_locked"):
+                cand_updates["resume_url"] = updates["resume_url"]
+                cand_updates["resume_locked"] = True
+                resume_newly_attached = True
+        if "skills" in updates:
+            new_skills = [s.strip() for s in str(updates["skills"]).split(",") if s.strip()]
+            cand_updates["matched"] = new_skills
+        if "experience" in updates or "education" in updates:
+            exp = updates.get("experience", user.get("experience") or "")
+            edu = updates.get("education", user.get("education") or "")
+            cand_updates["summary"] = f"{exp} {edu}".strip()
+
+        await db.candidates.update_one({"slug": cand["slug"]}, {"$set": cand_updates})
+
+        if resume_newly_attached:
+            job_id = cand.get("job_id")
+            if job_id:
+                job_doc = await db.jobs.find_one({"slug": job_id})
+                if job_doc:
+                    try:
+                        latest_cand = await db.candidates.find_one({"slug": cand["slug"]})
+                        scr_res = await screen_single_candidate(
+                            db,
+                            getattr(request.app.state, "qdrant", None),
+                            job_doc,
+                            latest_cand or {**cand, **cand_updates},
+                            minio_client=getattr(request.app.state, "minio", None),
+                        )
+                        if scr_res.get("status") == "rejected":
+                            await notify_recruiters(
+                                db,
+                                "Resume Rejected",
+                                f"{cand.get('name', 'Candidate')} uploaded an invalid document: {scr_res.get('reasoning')}",
+                                tone="amber",
+                            )
+                    except Exception as exc:
+                        log.warning("Screening on resume upload failed: %s", exc)
+        ser_cand = await publish_candidate(db, redis, cand["slug"], stage_event=False)
+        await broadcast_ws_event("candidate:updated", ser_cand)
+        await notify_recruiters(
+            db,
+            "Profile Updated",
+            f"{cand.get('name', 'Candidate')} updated their profile and skills.",
+            tone="ink",
+        )
+
+    updated_user = await db.users.find_one({"id": user["id"]})
+    return {
+        "status": "ok",
+        "user": user_public(updated_user),
+        "candidate": ser_cand,
+    }
+
+
+@router.post("/profile/me/withdraw")
+async def withdraw_application(request: Request, claims: Dict[str, Any] = Depends(get_payload)):
+    """The candidate withdraws their application (SRS FR-6.9)."""
+    if not origin_allowed(request):
+        raise ApiError(403, "Cross-origin request rejected")
+    if not is_candidate(claims):
+        raise ApiError(403, "Only candidates can withdraw an application")
+    db = db_from(request)
+    redis = redis_from(request)
+    cand = await _own_candidate(db, claims)
+    if not cand:
+        raise ApiError(404, "No active application found")
+    if cand.get("withdrawn"):
+        raise ApiError(409, "This application was already withdrawn")
+    now = utcnow()
+    await db.candidates.update_one(
+        {"slug": cand["slug"]},
+        {
+            "$set": {
+                "withdrawn": True,
+                "withdrawn_at": now,
+                "previous_stage": cand.get("stage"),
+                "stage": "REJECTED",
+                "updated_at": now,
+            }
+        },
+    )
+    await db.assessments.update_many(
+        {"candidate_id": cand["slug"], "status": "SCHEDULED"}, {"$set": {"status": "EXPIRED", "updated_at": now}}
+    )
+    await db.interview_sessions.update_many(
+        {"candidate_id": cand["slug"], "status": "READY"}, {"$set": {"status": "EXPIRED", "updated_at": now}}
+    )
+    await auth_service.log_activity(db, claims["sub"], "application_withdrawn", f"{cand.get('name')} withdrew their application")
+    await publish_candidate(db, redis, cand["slug"])
+    await notify_recruiters(db, "Application withdrawn", f"{cand.get('name')} withdrew their application.", tone="amber")
+    return {"status": "ok"}
+
+
+@router.get("/{slug}")
+async def get_candidate_detail(slug: str, request: Request, claims: Dict[str, Any] = Depends(get_payload)):
+    """Fetch individual candidate details along with full AI screening history."""
+    db = db_from(request)
+    candidate = await db.candidates.find_one({"slug": slug})
+    if not candidate and len(slug) == 24:
+        try:
+            from bson import ObjectId
+            candidate = await db.candidates.find_one({"_id": ObjectId(slug)})
+        except Exception:
+            pass
+    if not candidate:
+        raise ApiError(404, "Candidate not found")
+    if is_candidate(claims) and not owns_candidate(candidate, claims):
+        raise ApiError(403, "This candidate record belongs to another account")
+
+    screening = await db.screening_results.find_one({"candidate_id": slug})
+    if screening:
+        screening.pop("_id", None)
+
+    # Cross-job candidate deduplication & application history (FR-1.10)
+    cross_apps_cursor = db.candidates.find(
+        {"email": candidate.get("email"), "slug": {"$ne": slug}},
+        {"_id": 0, "slug": 1, "role": 1, "job_id": 1, "stage": 1, "match": 1, "created_at": 1}
+    )
+    cross_applications = [c async for c in cross_apps_cursor]
+
+    return {
+        "candidate": {
+            **serialize_candidate(candidate),
+            "crossApplications": cross_applications,
+        },
+        "screening": screening,
+        "cross_applications": cross_applications,
+    }
+
+
+@router.delete("/{slug}")
+async def erase_candidate(slug: str, request: Request, claims: Dict[str, Any] = Depends(get_payload)):
+    """Right to erasure (SRS FR-7.8): remove the candidate and everything derived
+    from them - assessments and evidence, interviews, screening results, the
+    vector point and stored files. The audit entry keeps the reference only."""
+    _require_recruiter(claims)
+    if not origin_allowed(request):
+        raise ApiError(403, "Cross-origin request rejected")
+    db = db_from(request)
+    redis = redis_from(request)
+    cand = await db.candidates.find_one({"slug": slug})
+    if not cand:
+        raise ApiError(404, "Candidate not found")
+
+    minio = getattr(request.app.state, "minio", None)
+    assessment_ids = [a["assessment_id"] async for a in db.assessments.find({"candidate_id": slug}, {"assessment_id": 1})]
+    if minio is not None:
+        from app.db.minio import EVIDENCE_BUCKET
+
+        for aid in assessment_ids:
+            try:
+                for obj in minio.list_objects(EVIDENCE_BUCKET, prefix=f"evidence/{aid}/", recursive=True):
+                    minio.remove_object(EVIDENCE_BUCKET, obj.object_name)
+            except Exception:
+                pass
+        user = await db.users.find_one({"id": cand.get("user_id")}, {"resume_key": 1}) if cand.get("user_id") else None
+        key = (user or {}).get("resume_key")
+        if isinstance(key, str) and key and ".." not in key:
+            try:
+                minio.remove_object(settings.minio_bucket, key)
+                await db.users.update_one({"id": cand["user_id"]}, {"$set": {"resume_key": None, "resume_url": None}})
+            except Exception:
+                pass
+
+    qdrant = getattr(request.app.state, "qdrant", None)
+    if qdrant is not None:
+        try:
+            from qdrant_client.http import models as qmodels
+
+            from app.services.screen_service import point_id
+
+            await qdrant.delete(
+                collection_name=settings.qdrant_collection,
+                points_selector=qmodels.PointIdsList(points=[point_id(slug)]),
+            )
+        except Exception:
+            pass
+
+    await db.assessments.delete_many({"candidate_id": slug})
+    await db.interview_sessions.delete_many({"candidate_id": slug})
+    await db.screening_results.delete_many({"candidate_id": slug})
+    await db.score_audit.delete_many({"candidate_id": slug})
+    await db.candidates.delete_one({"slug": slug})
+    await auth_service.log_activity(db, claims["sub"], "candidate_erased", f"Candidate record {slug} erased on request")
+    await invalidate_stats_cache(redis)
+    await broadcast_ws_event("candidate:deleted", {"id": slug, "candidate_id": slug, "email": cand.get("email")})
+    await broadcast_ws_event(
+        "stats:updated",
+        await get_stats(db, redis, force=True, user_id=str(claims["sub"]), company_id=cand.get("company_id"), scope="personal"),
+    )
+    return {"status": "ok", "erased": slug}
+
+
+@router.post("/{slug}/screen")
+async def screen_candidate_on_demand(
+    slug: str,
+    request: Request,
+    claims: Dict[str, Any] = Depends(get_payload),
+):
+    """Run full Evalix AI resume screening for this specific candidate against target job."""
+    _require_recruiter(claims)
+    if not origin_allowed(request):
+        raise ApiError(403, "Cross-origin request rejected")
+
+    db = db_from(request)
+    redis = redis_from(request)
+
+    limit, window = parse_rule("10/60")
+    ok, _, retry_after = await rate_limit(redis, f"screen:{claims['sub']}", limit, window)
+    if not ok:
+        raise ApiError(429, "Too many screening requests. Please slow down.", retryAfter=retry_after)
+
+    candidate = await db.candidates.find_one({"slug": slug})
+    if not candidate and len(slug) == 24:
+        try:
+            from bson import ObjectId
+            candidate = await db.candidates.find_one({"_id": ObjectId(slug)})
+        except Exception:
+            pass
+    if not candidate:
+        raise ApiError(404, "Candidate not found")
+
+    job_id = candidate.get("job_id")
+    job_doc = await db.jobs.find_one({"slug": job_id}) if job_id else None
+    if not job_doc:
+        raise ApiError(409, "Assign this candidate to a job before screening.", code="NO_JOB")
+
+    if not candidate.get("resume_url") and not candidate.get("summary"):
+        raise ApiError(400, "Candidate has not submitted a resume document yet.", code="NO_RESUME")
+
+    qdrant = getattr(request.app.state, "qdrant", None)
+    minio = getattr(request.app.state, "minio", None)
+    result = await screen_single_candidate(db, qdrant, job_doc, candidate, minio_client=minio)
+
+    if redis:
+        await invalidate_stats_cache(redis)
+
+    updated = await db.candidates.find_one({"slug": slug})
+    ser_cand = serialize_candidate(updated)
+    fresh_stats = await get_stats(
+        db, redis, force=True, user_id=str(claims["sub"]), company_id=updated.get("company_id"), scope="personal"
+    )
+
+    # Real-time WebSocket broadcast to recruiter and candidate
+    await broadcast_ws_event("candidate:updated", ser_cand)
+    await broadcast_ws_event("stats:updated", fresh_stats)
+    await broadcast_ws_event(
+        "notification:new",
+        {
+            "id": f"notif-{uuid.uuid4().hex[:6]}",
+            "title": "Resume Screened (Evalix)",
+            "message": f"{updated['name']} scored {result['overall_score']}% ({result.get('recommendation', 'good_match').replace('_', ' ').title()})",
+            "time": "just now",
+            "tone": "olive" if result["overall_score"] >= 75 else "amber",
+        },
+    )
+
+    result.pop("_id", None)
+    return {
+        "candidate": ser_cand,
+        "screening": result,
+    }
+
+
 @router.patch("/{slug}")
 async def toggle_shortlist(slug: str, body: ShortlistIn, request: Request,
                            claims: Dict[str, Any] = Depends(get_payload)):
+    _require_recruiter(claims)
     if not origin_allowed(request):
         raise ApiError(403, "Cross-origin request rejected")
 
@@ -75,6 +578,12 @@ async def toggle_shortlist(slug: str, body: ShortlistIn, request: Request,
     redis = redis_from(request)
 
     candidate = await db.candidates.find_one({"slug": slug})
+    if not candidate and len(slug) == 24:
+        try:
+            from bson import ObjectId
+            candidate = await db.candidates.find_one({"_id": ObjectId(slug)})
+        except Exception:
+            pass
     if not candidate:
         raise ApiError(404, "Candidate not found")
 
@@ -82,18 +591,12 @@ async def toggle_shortlist(slug: str, body: ShortlistIn, request: Request,
         {"slug": slug}, {"$set": {"shortlisted": body.shortlisted}}
     )
 
-    # Keep the current week's shortlist metric honest when starring.
-    if body.shortlisted and not candidate.get("shortlisted"):
-        latest = await db.metric_weekly.find_one(sort=[("week_index", -1)])
-        if latest:
-            await db.metric_weekly.update_one(
-                {"week_label": latest["week_label"]}, {"$inc": {"shortlisted": 1}}
-            )
-
     await invalidate_stats_cache(redis)
     updated = await db.candidates.find_one({"slug": slug})
     ser_cand = serialize_candidate(updated)
-    fresh_stats = await get_stats(db, redis, force=True)
+    fresh_stats = await get_stats(
+        db, redis, force=True, user_id=str(claims["sub"]), company_id=updated.get("company_id"), scope="personal"
+    )
 
     await broadcast_ws_event("candidate:updated", ser_cand)
     await broadcast_ws_event("stats:updated", fresh_stats)
@@ -113,6 +616,7 @@ async def toggle_shortlist(slug: str, body: ShortlistIn, request: Request,
 @router.post("/{slug}/stage")
 async def stage_action(slug: str, body: StageActionIn, request: Request,
                        claims: Dict[str, Any] = Depends(get_payload)):
+    _require_recruiter(claims)
     if not origin_allowed(request):
         raise ApiError(403, "Cross-origin request rejected")
 
@@ -120,6 +624,12 @@ async def stage_action(slug: str, body: StageActionIn, request: Request,
     redis = redis_from(request)
 
     candidate = await db.candidates.find_one({"slug": slug})
+    if not candidate and len(slug) == 24:
+        try:
+            from bson import ObjectId
+            candidate = await db.candidates.find_one({"_id": ObjectId(slug)})
+        except Exception:
+            pass
     if not candidate:
         raise ApiError(404, "Candidate not found")
 
@@ -138,7 +648,7 @@ async def stage_action(slug: str, body: StageActionIn, request: Request,
         next_stage = FLOW[idx + 1]
         await db.candidates.update_one(
             {"slug": slug},
-            {"$set": {"stage": next_stage, "updated_minutes_ago": 0, "previous_stage": None}},
+            {"$set": {"stage": next_stage, "updated_at": utcnow(), "previous_stage": None}},
         )
         await auth_service.log_activity(
             db, claims["sub"], "stage_change", f"{detail_from} → {next_stage}"
@@ -152,7 +662,7 @@ async def stage_action(slug: str, body: StageActionIn, request: Request,
             raise ApiError(409, "Candidate is already rejected")
         await db.candidates.update_one(
             {"slug": slug},
-            {"$set": {"stage": "REJECTED", "previous_stage": stage, "updated_minutes_ago": 0}},
+            {"$set": {"stage": "REJECTED", "previous_stage": stage, "updated_at": utcnow()}},
         )
         await auth_service.log_activity(
             db, claims["sub"], "stage_change", f"{detail_from} → REJECTED"
@@ -167,7 +677,7 @@ async def stage_action(slug: str, body: StageActionIn, request: Request,
         restored_stage = candidate.get("previous_stage") or "SCREENING"
         await db.candidates.update_one(
             {"slug": slug},
-            {"$set": {"stage": restored_stage, "previous_stage": None, "updated_minutes_ago": 0}},
+            {"$set": {"stage": restored_stage, "previous_stage": None, "updated_at": utcnow()}},
         )
         await auth_service.log_activity(
             db, claims["sub"], "stage_change", f"{detail_from} → {restored_stage}"
@@ -178,10 +688,27 @@ async def stage_action(slug: str, body: StageActionIn, request: Request,
 
     await invalidate_stats_cache(redis)
     updated = await db.candidates.find_one({"slug": slug})
+    if updated:
+        new_st = str(updated.get("stage") or "").upper()
+        if new_st == "ASSESSMENT":
+            try:
+                from app.api.v1.assessments import ensure_candidate_assessment
+                await ensure_candidate_assessment(db, redis, updated, created_by=claims["sub"])
+            except Exception:
+                pass
+        elif new_st == "INTERVIEW":
+            try:
+                from app.api.v1.interviews import ensure_candidate_interview
+                await ensure_candidate_interview(db, redis, updated, created_by=claims["sub"])
+            except Exception:
+                pass
+        updated = await db.candidates.find_one({"slug": slug}) or updated
+
     ser_cand = serialize_candidate(updated)
     fresh_stats = await get_stats(db, redis, force=True)
 
     await broadcast_ws_event("candidate:updated", ser_cand)
+    await broadcast_ws_event("candidate:stage", ser_cand)
     await broadcast_ws_event("stats:updated", fresh_stats)
     await broadcast_ws_event(
         "notification:new",
@@ -196,55 +723,229 @@ async def stage_action(slug: str, body: StageActionIn, request: Request,
     return {"candidate": ser_cand}
 
 
-@router.post("", status_code=201)
-async def create_candidate(body: CandidateCreateIn, request: Request,
-                           claims: Dict[str, Any] = Depends(get_payload)):
+@router.patch("/{slug}/stage")
+async def patch_candidate_stage(
+    slug: str,
+    body: CandidateStagePatchIn,
+    request: Request,
+    claims: Dict[str, Any] = Depends(get_payload),
+):
+    """Direct stage update conforming to SRS Table 3.2 PATCH /api/v1/candidates/{id}/stage."""
+    _require_recruiter(claims)
     if not origin_allowed(request):
         raise ApiError(403, "Cross-origin request rejected")
 
     db = db_from(request)
     redis = redis_from(request)
-    now = datetime.now(timezone.utc)
 
-    # Resolve job
-    job_id = body.job_id
-    if not job_id:
-        first_job = await db.jobs.find_one({"status": "OPEN"})
-        job_id = first_job["slug"] if first_job else "fe"
+    candidate = await db.candidates.find_one({"slug": slug})
+    if not candidate and len(slug) == 24:
+        try:
+            from bson import ObjectId
+            candidate = await db.candidates.find_one({"_id": ObjectId(slug)})
+        except Exception:
+            pass
+    if not candidate:
+        raise ApiError(404, "Candidate not found")
+
+    new_stage = body.stage
+    old_stage = candidate.get("stage", "SCREENING")
+
+    await db.candidates.update_one(
+        {"_id": candidate["_id"]},
+        {"$set": {"stage": new_stage, "updated_at": utcnow()}},
+    )
+    await auth_service.log_activity(
+        db, claims["sub"], "stage_change", f"{candidate.get('name')}: {old_stage} → {new_stage}"
+    )
+
+    await invalidate_stats_cache(redis)
+    updated = await db.candidates.find_one({"_id": candidate["_id"]})
+    if updated:
+        if new_stage == "ASSESSMENT":
+            try:
+                from app.api.v1.assessments import ensure_candidate_assessment
+                await ensure_candidate_assessment(db, redis, updated, created_by=claims["sub"])
+            except Exception:
+                pass
+        elif new_stage == "INTERVIEW":
+            try:
+                from app.api.v1.interviews import ensure_candidate_interview
+                await ensure_candidate_interview(db, redis, updated, created_by=claims["sub"])
+            except Exception:
+                pass
+        updated = await db.candidates.find_one({"_id": candidate["_id"]}) or updated
+
+    ser_cand = serialize_candidate(updated)
+    fresh_stats = await get_stats(db, redis, force=True)
+
+    await broadcast_ws_event("candidate:updated", ser_cand)
+    await broadcast_ws_event("candidate:stage", ser_cand)
+    await broadcast_ws_event("stats:updated", fresh_stats)
+
+    return {
+        "candidate_id": str(candidate["_id"]),
+        "new_stage": new_stage.lower(),
+        "updated_at": updated.get("updated_at"),
+        "candidate": ser_cand,
+    }
+
+
+@router.post("/batch-stage")
+async def batch_stage_action(
+    body: BatchStageActionIn,
+    request: Request,
+    claims: Dict[str, Any] = Depends(get_payload),
+):
+    """Bulk stage transitions for multiple candidates (advance, reject, or restore)."""
+    _require_recruiter(claims)
+    if not origin_allowed(request):
+        raise ApiError(403, "Cross-origin request rejected")
+
+    db = db_from(request)
+    redis = redis_from(request)
+    now = utcnow()
+    updated_count = 0
+    updated_candidates = []
+
+    for slug in body.slugs:
+        candidate = await db.candidates.find_one({"slug": slug})
+        if not candidate:
+            continue
+        stage = candidate.get("stage", "SCREENING")
+
+        if body.action == "advance":
+            if stage == "REJECTED":
+                continue
+            try:
+                idx = FLOW.index(stage)
+            except ValueError:
+                idx = -1
+            if idx == -1 or idx == len(FLOW) - 1:
+                continue
+            next_stage = FLOW[idx + 1]
+            await db.candidates.update_one(
+                {"slug": slug},
+                {"$set": {"stage": next_stage, "updated_at": now, "previous_stage": None}},
+            )
+            await auth_service.log_activity(
+                db, claims["sub"], "stage_change", f"{candidate['name']}: {stage} → {next_stage} (bulk)"
+            )
+        elif body.action == "reject":
+            if stage == "REJECTED":
+                continue
+            await db.candidates.update_one(
+                {"slug": slug},
+                {"$set": {"stage": "REJECTED", "previous_stage": stage, "updated_at": now}},
+            )
+            await auth_service.log_activity(
+                db, claims["sub"], "stage_change", f"{candidate['name']}: {stage} → REJECTED (bulk)"
+            )
+        elif body.action == "restore":
+            if stage != "REJECTED":
+                continue
+            restored = candidate.get("previous_stage") or "SCREENING"
+            await db.candidates.update_one(
+                {"slug": slug},
+                {"$set": {"stage": restored, "previous_stage": None, "updated_at": now}},
+            )
+            await auth_service.log_activity(
+                db, claims["sub"], "stage_change", f"{candidate['name']}: {stage} → {restored} (bulk)"
+            )
+
+        fresh = await db.candidates.find_one({"slug": slug})
+        if fresh:
+            ser = serialize_candidate(fresh)
+            updated_candidates.append(ser)
+            await broadcast_ws_event("candidate:updated", ser)
+            updated_count += 1
+
+    if updated_count > 0:
+        await invalidate_stats_cache(redis)
+        fresh_stats = await get_stats(
+            db, redis, force=True, user_id=str(claims["sub"]), scope="personal"
+        )
+        await broadcast_ws_event("stats:updated", fresh_stats)
+
+    return {"status": "ok", "updated": updated_count, "candidates": updated_candidates}
+
+
+async def _resolve_job(db, job_id: Optional[str], user_id: Optional[str] = None) -> Dict[str, Any]:
+    """A candidate always belongs to a real job: the one named, else the recruiter's only open role."""
+    if job_id:
+        job = await db.jobs.find_one({"slug": job_id})
+        if not job:
+            raise ApiError(404, "Job not found")
+        return job
+    q: Dict[str, Any] = {"status": "OPEN"}
+    if user_id:
+        q["created_by_id"] = user_id
+    open_jobs = [j async for j in db.jobs.find(q).limit(2)]
+    if len(open_jobs) == 1:
+        return open_jobs[0]
+    raise ApiError(422, "Choose the job this candidate is applying for.", code="JOB_REQUIRED")
+
+
+async def _ensure_not_duplicate(db, email: str, job_slug: str) -> None:
+    """The same email cannot enter the same job pipeline twice (SRS FR-1.10)."""
+    dup = await db.candidates.find_one({"email": email, "job_id": job_slug}, {"slug": 1})
+    if dup:
+        raise ApiError(409, "This candidate is already in the pipeline for that job.", code="DUPLICATE_APPLICATION")
+
+
+async def _account_for(db, email: str) -> Optional[str]:
+    user = await db.users.find_one({"email": email, "role": "CANDIDATE"}, {"id": 1})
+    return user.get("id") if user else None
+
+
+@router.post("", status_code=201)
+async def create_candidate(body: CandidateCreateIn, request: Request,
+                           claims: Dict[str, Any] = Depends(get_payload)):
+    _require_recruiter(claims)
+    if not origin_allowed(request):
+        raise ApiError(403, "Cross-origin request rejected")
+
+    db = db_from(request)
+    redis = redis_from(request)
+    now = utcnow()
+
+    job = await _resolve_job(db, body.job_id, user_id=str(claims["sub"]))
+    email = body.email.strip().lower()
+    await _ensure_not_duplicate(db, email, job["slug"])
 
     stage_upper = (body.stage or "screening").upper()
     if stage_upper not in FLOW and stage_upper != "REJECTED":
         stage_upper = "SCREENING"
 
-    matched = body.matched if body.matched is not None else ["TypeScript", "System Design", "Testing"]
-    missing = body.missing if body.missing is not None else ["Domain expertise"]
-    match_score = min(98, max(72, 75 + len(matched) * 4 - len(missing) * 2))
+    matched = [m.strip() for m in (body.matched or []) if m and m.strip()]
+    missing = [m.strip() for m in (body.missing or []) if m and m.strip()]
 
     slug = f"c-{uuid.uuid4().hex[:8]}"
     doc = {
         "slug": slug,
-        "name": body.name,
-        "email": body.email,
-        "role": body.role,
-        "job_id": job_id,
-        "location": body.location or "Remote",
-        "applied_days_ago": 0,
-        "updated_minutes_ago": 0,
+        "user_id": await _account_for(db, email),
+        "created_by_id": str(claims["sub"]),
+        "name": body.name.strip(),
+        "email": email,
+        "role": body.role.strip(),
+        "job_id": job["slug"],
+        "company_id": job.get("company_id") or "comp-evalix",
+        "company_name": job.get("company_name") or "Evalix AI",
+        "company_domain": job.get("company_domain") or "",
+        "company_logo_url": job.get("company_logo_url") or "",
+        "location": (body.location or "").strip(),
         "stage": stage_upper,
-        "match": match_score,
-        "resume_score": match_score + 2,
-        "assessment_score": match_score - 3,
+        "match": 0,
+        "resume_score": 0,
+        "assessment_score": 0,
         "interview_score": 0,
         "task_score": 0,
-        "source": body.source or "Direct Application",
+        "source": body.source or "Added by recruiter",
         "shortlisted": False,
-        "summary": body.summary or f"Application submitted for {body.role}. Demonstrates solid background and relevant technical skills.",
+        "summary": (body.summary or "").strip(),
         "matched": matched,
         "missing": missing,
-        "assessment_sections": [
-            {"label": "Core Competency", "score": match_score},
-            {"label": "Problem Solving", "score": match_score - 4},
-        ],
+        "assessment_sections": [],
         "interview": None,
         "task": None,
         "created_at": now,
@@ -252,30 +953,104 @@ async def create_candidate(body: CandidateCreateIn, request: Request,
     }
     await db.candidates.insert_one(doc)
 
-    # Increment the job's pipeline applied count
-    await db.jobs.update_one({"slug": job_id}, {"$inc": {"pipeline.0": 1}})
+    # Score the profile against the job only when there is something to score.
+    if matched or doc["summary"]:
+        qdrant = getattr(request.app.state, "qdrant", None)
+        try:
+            await screen_single_candidate(db, qdrant, job, doc)
+        except Exception:
+            pass
 
     await auth_service.log_activity(
-        db, claims["sub"], "candidate_created", f"{body.name} applied for {body.role}"
+        db, claims["sub"], "candidate_created", f"{doc['name']} added for {doc['role']}"
     )
-    await invalidate_stats_cache(redis)
-
-    ser_cand = serialize_candidate(doc)
-    fresh_stats = await get_stats(db, redis, force=True)
-
+    ser_cand = await publish_candidate(db, redis, slug, stage_event=False)
     await broadcast_ws_event("candidate:created", ser_cand)
-    await broadcast_ws_event("stats:updated", fresh_stats)
-    await broadcast_ws_event(
-        "notification:new",
-        {
-            "id": f"notif-{uuid.uuid4().hex[:6]}",
-            "title": "New Applicant Received",
-            "message": f"{body.name} applied for {body.role}",
-            "time": "just now",
-            "tone": "olive",
-        },
-    )
+    await notify_recruiters(db, "New applicant", f"{doc['name']} was added for {doc['role']}.", tone="olive")
     return {"candidate": ser_cand}
+
+
+@router.post("/apply", status_code=201)
+async def apply_to_job(body: ApplyIn, request: Request, claims: Dict[str, Any] = Depends(get_payload)):
+    """A signed-in candidate applies to an open position (SRS FR-6.2)."""
+    if not origin_allowed(request):
+        raise ApiError(403, "Cross-origin request rejected")
+    if not is_candidate(claims):
+        raise ApiError(403, "Sign in with a candidate account to apply.")
+    db = db_from(request)
+    redis = redis_from(request)
+    user = await db.users.find_one({"id": claims["sub"]})
+    if not user:
+        raise ApiError(401, "Account no longer exists")
+    job = await db.jobs.find_one({"slug": body.job_id, "status": "OPEN"})
+    if not job:
+        raise ApiError(404, "This position is no longer open.")
+    email = str(user.get("email") or "").lower()
+    await _ensure_not_duplicate(db, email, job["slug"])
+
+    now = utcnow()
+    skills = [x.strip() for x in str(body.skills or user.get("skills") or "").split(",") if x.strip()]
+    slug = f"c-{uuid.uuid4().hex[:8]}"
+    chosen_resume = (body.resume_url or "").strip() or user.get("resume_url")
+    has_resume = bool(chosen_resume)
+    if body.resume_url and body.resume_url.strip():
+        await db.users.update_one({"id": user["id"]}, {"$set": {"resume_url": body.resume_url.strip(), "updated_at": now}})
+    doc = {
+        "slug": slug,
+        "user_id": user["id"],
+        "created_by_id": job.get("created_by_id"),
+        "name": user.get("name"),
+        "email": email,
+        "phone": user.get("phone"),
+        "role": job["title"],
+        "job_id": job["slug"],
+        "company_id": job.get("company_id") or "comp-evalix",
+        "company_name": job.get("company_name") or "Evalix AI",
+        "company_domain": job.get("company_domain") or "",
+        "company_logo_url": job.get("company_logo_url") or "",
+        "location": user.get("location") or "",
+        "stage": "SCREENING",
+        "match": 0,
+        "resume_score": 0,
+        "assessment_score": 0,
+        "interview_score": 0,
+        "task_score": 0,
+        "source": "Careers page",
+        "shortlisted": False,
+        "summary": (f"{user.get('experience') or ''} {user.get('education') or ''}".strip()) if has_resume else "No resume uploaded yet. Awaiting candidate submission.",
+        "matched": skills if has_resume else [],
+        "missing": [],
+        "assessment_sections": [],
+        "interview": None,
+        "task": None,
+        "profile_photo_url": user.get("profile_photo_url"),
+        "resume_url": chosen_resume,
+        "resume_locked": has_resume,
+        "resume_submitted_at": now if has_resume else None,
+        "created_at": now,
+        "updated_at": now,
+    }
+    await db.candidates.insert_one(doc)
+    if has_resume:
+        try:
+            await screen_single_candidate(
+                db,
+                getattr(request.app.state, "qdrant", None),
+                job,
+                doc,
+                minio_client=getattr(request.app.state, "minio", None),
+            )
+        except Exception as exc:
+            log.warning("Screening on apply failed: %s", exc)
+    await auth_service.log_activity(db, user["id"], "candidate_applied", f"Applied to {job['title']}")
+    ser = await publish_candidate(db, redis, slug, stage_event=False)
+    await broadcast_ws_event("candidate:created", ser)
+    await notify_recruiters(db, "New application", f"{user.get('name')} applied for {job['title']}.", tone="olive")
+    return {
+        "candidate": ser,
+        "candidate_id": ser.get("id") or slug,
+        "stage": (ser.get("stage") or "applied").lower(),
+    }
 
 
 @router.post("/upload", status_code=201)
@@ -294,13 +1069,29 @@ async def upload_candidate_resume(
     parses candidate profile, matches against target job, evaluates via Evalix LLM
     or deterministic engine, and persists candidate and screening result.
     """
+    _require_recruiter(claims)
+    if not origin_allowed(request):
+        raise ApiError(403, "Cross-origin request rejected")
     db = db_from(request)
     redis = redis_from(request)
     now = datetime.now(timezone.utc)
 
-    # 1. Read and validate file content
+    # 1. Read and validate file content (chunked read to prevent memory exhaustion)
+    MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB cap
+    chunks = []
+    total_size = 0
     try:
-        content = await file.read()
+        while True:
+            chunk = await file.read(64 * 1024)
+            if not chunk:
+                break
+            total_size += len(chunk)
+            if total_size > MAX_UPLOAD_BYTES:
+                raise ApiError(413, "Uploaded file exceeds the maximum size limit of 10MB")
+            chunks.append(chunk)
+        content = b"".join(chunks)
+    except ApiError:
+        raise
     except Exception as exc:
         raise ApiError(400, f"Failed to read uploaded file: {exc}")
 
@@ -319,40 +1110,33 @@ async def upload_candidate_resume(
     cand_profile = parse_resume_profile(raw_text)
 
     # 3. Resolve target job
-    target_job = None
-    if job_id:
-        target_job = await db.jobs.find_one({"slug": job_id})
-    if not target_job:
-        target_job = await db.jobs.find_one({"status": "OPEN"})
-    if not target_job:
-        target_job = await db.jobs.find_one({})
+    target_job = await _resolve_job(db, job_id, user_id=str(claims["sub"]))
+    resolved_job_id = target_job["slug"]
+    job_title = target_job["title"]
 
-    resolved_job_id = target_job["slug"] if target_job else "fe"
-    job_title = target_job["title"] if target_job else (role or "Software Engineer")
-
-    # 4. Resolve candidate metadata (name, email, role)
+    # 4. Resolve candidate identity. Nothing is invented: if the resume does
+    # not reveal a name and email, the recruiter is asked to supply them.
     cand_name = name.strip() if name and name.strip() else None
     cand_email = email.strip().lower() if email and email.strip() else None
     cand_role = role.strip() if role and role.strip() else job_title
 
     if not cand_name:
-        # Extract first 2-3 words of resume if looks like a name
-        first_line = raw_text.splitlines()[0].strip() if raw_text.splitlines() else ""
+        lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
+        first_line = lines[0] if lines else ""
         if 2 <= len(first_line.split()) <= 4 and len(first_line) < 40 and not any(ch in first_line for ch in "@:/"):
             cand_name = first_line
-        else:
-            cand_name = f"Applicant {uuid.uuid4().hex[:4].upper()}"
+    if not cand_name:
+        raise ApiError(422, "We could not read the candidate's name from this resume. Enter it and upload again.", code="NAME_REQUIRED")
 
     if not cand_email:
-        email_match = re.search(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}", raw_text)
-        cand_email = email_match.group(0).lower() if email_match else f"{uuid.uuid4().hex[:6]}@example.com"
+        email_match = re.search(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", raw_text)
+        cand_email = email_match.group(0).lower() if email_match else None
+    if not cand_email:
+        raise ApiError(422, "We could not find an email address in this resume. Enter it and upload again.", code="EMAIL_REQUIRED")
+    await _ensure_not_duplicate(db, cand_email, resolved_job_id)
 
     # 5. Run Evalix matching & screening against target job
-    job_profile = parse_job_profile(target_job) if target_job else {
-        "title": cand_role, "dept": "Engineering", "required_skills": cand_profile["skills"][:3],
-        "preferred_skills": cand_profile["skills"][3:], "min_experience_years": 2.0,
-        "min_education_level": 2, "education_degree": "Bachelor's Degree",
-    }
+    job_profile = parse_job_profile(target_job)
 
     matching = match_candidate_to_job(
         candidate_id="",
@@ -377,30 +1161,30 @@ async def upload_candidate_resume(
     # 6. Build Candidate Document
     doc = {
         "slug": slug,
+        "user_id": await _account_for(db, cand_email),
+        "created_by_id": str(claims["sub"]),
         "name": cand_name,
         "email": cand_email,
         "role": cand_role,
         "job_id": resolved_job_id,
-        "location": "Remote",
-        "applied_days_ago": 0,
-        "updated_minutes_ago": 0,
+        "company_id": target_job.get("company_id") or "comp-evalix",
+        "company_name": target_job.get("company_name") or "Evalix AI",
+        "company_domain": target_job.get("company_domain") or "",
+        "company_logo_url": target_job.get("company_logo_url") or "",
+        "location": (cand_profile.get("location") or "") if isinstance(cand_profile, dict) else "",
         "stage": "SCREENING",
         "match": matching["overall_score"],
         "resume_score": llm_eval["score"],
-        "assessment_score": max(0, matching["overall_score"] - 5),
+        "assessment_score": 0,
         "interview_score": 0,
         "task_score": 0,
-        "source": "Resume Upload",
-        "shortlisted": matching["overall_score"] >= 85,
+        "source": "Resume upload",
+        "shortlisted": False,
         "summary": llm_eval["reasoning"],
         "matched": matching["matched_skills"],
         "missing": matching["missing_skills"],
         "parsed_profile": cand_profile,
-        "assessment_sections": [
-            {"label": "Technical Fit", "score": matching["skill_score"]},
-            {"label": "Experience Alignment", "score": matching["experience_score"]},
-            {"label": "Semantic Relevancy", "score": matching["semantic_score"]},
-        ],
+        "assessment_sections": [],
         "interview": None,
         "task": None,
         "created_at": now,
@@ -436,10 +1220,6 @@ async def upload_candidate_resume(
     }
     await db.screening_results.insert_one(screening_record)
 
-    # Update Job pipeline count
-    if target_job:
-        await db.jobs.update_one({"slug": resolved_job_id}, {"$inc": {"pipeline.0": 1}})
-
     # Upsert vector in Qdrant if available
     qdrant = getattr(request.app.state, "qdrant", None)
     await upsert_candidate_vector(qdrant, doc)
@@ -447,22 +1227,13 @@ async def upload_candidate_resume(
     await auth_service.log_activity(
         db, claims["sub"], "resume_screened", f"{cand_name} screened for {cand_role} ({matching['overall_score']}%)"
     )
-    await invalidate_stats_cache(redis)
-
-    ser_cand = serialize_candidate(doc)
-    fresh_stats = await get_stats(db, redis, force=True)
-
+    ser_cand = await publish_candidate(db, redis, slug, stage_event=False)
     await broadcast_ws_event("candidate:created", ser_cand)
-    await broadcast_ws_event("stats:updated", fresh_stats)
-    await broadcast_ws_event(
-        "notification:new",
-        {
-            "id": f"notif-{uuid.uuid4().hex[:6]}",
-            "title": "Resume Screened (Evalix)",
-            "message": f"{cand_name} scored {matching['overall_score']}% ({llm_eval['recommendation'].replace('_', ' ').title()})",
-            "time": "just now",
-            "tone": "olive" if matching["overall_score"] >= 75 else "amber",
-        },
+    await notify_recruiters(
+        db,
+        "Resume screened",
+        f"{cand_name} scored {matching['overall_score']}% ({llm_eval['recommendation'].replace('_', ' ').title()}).",
+        tone="olive" if matching["overall_score"] >= 75 else "amber",
     )
 
     screening_record.pop("_id", None)

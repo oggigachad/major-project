@@ -56,7 +56,7 @@
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
+  --muted-foreground: oklch(0.42 0.012 85);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.577 0.245 27.325);
@@ -131,8 +131,9 @@
   --nota-cream-deep: #eeece1;
   --nota-ink: #1d1b15;
   --nota-ink-soft: #55524a;
-  --nota-olive: #6f7c3d;
-  --nota-olive-dark: #5a662f;
+  --nota-muted: #5c584f;
+  --nota-olive: #58632e;
+  --nota-olive-dark: #495226;
   --nota-lime: #dde0b8;
   --nota-card: #fffdf7;
   --nota-line: #e5e2d2;
@@ -188,6 +189,14 @@
   animation: nota-pulse 1.6s ease-in-out infinite;
 }
 
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Typing caret for chat demo */
 @keyframes nota-caret {
   0%,
@@ -222,6 +231,28 @@
 html {
   scroll-behavior: smooth;
   scroll-padding-top: 5.5rem;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* No sideways scrolling on phones: decorative glows, marquees and tilted
+   mockups can poke past the viewport. `clip` (unlike `hidden`) keeps
+   position: sticky working. */
+html,
+body {
+  overflow-x: clip;
+  max-width: 100%;
+}
+
+/* Visible keyboard focus everywhere (mouse clicks stay ring-free). */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[role="tab"]:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid #5a662f;
+  outline-offset: 2px;
 }
 
 /* Equalizer bars for the AI interview overlay */

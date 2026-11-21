@@ -16,6 +16,8 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # For browsers on the host machine this is the compose-mapped port.
 ARG NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
 ENV NEXT_PUBLIC_API_BASE_URL=$NEXT_PUBLIC_API_BASE_URL
+ARG NEXT_PUBLIC_STORAGE_ORIGIN=http://localhost:9000
+ENV NEXT_PUBLIC_STORAGE_ORIGIN=$NEXT_PUBLIC_STORAGE_ORIGIN
 RUN npm run build
 
 # ---------- runtime ----------

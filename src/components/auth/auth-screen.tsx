@@ -1,18 +1,23 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { motion, AnimatePresence, MotionConfig } from "framer-motion";
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowLeft, Sparkles, Zap, CalendarCheck, TrendingUp, Info, CircleCheck } from "lucide-react";
+import { ArrowLeft, ShieldCheck, Info, CircleCheck } from "lucide-react";
 import { EvalixLogo, EASE } from "@/components/landing/shared";
 import { cn } from "@/lib/utils";
+import { SITE } from "@/lib/site";
+import { apiUrl } from "@/lib/api-client";
+import { defaultHome, roomId, roomKind, safeNext } from "@/lib/redirect";
 import {
   LoginForm,
   SignupForm,
   SuccessView,
   type AuthMode,
   type Notice,
+  type UserRole,
 } from "./auth-forms";
 
 /* Spring used by both panels when they swap sides */
@@ -57,38 +62,32 @@ const overlayVariants = {
 const PANEL_CONTENT: Record<
   AuthMode,
   {
+    video: string;
     image: string;
     alt: string;
     badge: string;
     kicker: string;
     headline: string;
     copy: string;
-    chips: { icon: React.ComponentType<{ className?: string }>; text: string }[];
   }
 > = {
   login: {
+    video: "/auth/signin.mp4",
     image: "/auth/login.png",
     alt: "A candidate smiling during a warm, well-lit video interview",
-    badge: "Pipeline live",
+    badge: "Secure sign-in",
     kicker: "Welcome back",
-    headline: "Hiring never sleeps.",
-    copy: "EvalixAI kept screening, assessing and ranking candidates while you were away.",
-    chips: [
-      { icon: Zap, text: "12 candidates ranked" },
-      { icon: CalendarCheck, text: "3 interviews scheduled" },
-    ],
+    headline: "Pick up where you left off.",
+    copy: "Your pipeline, assessments and interviews are exactly as you left them.",
   },
   signup: {
+    video: "/auth/signup.mp4",
     image: "/auth/signup.png",
     alt: "A small startup team reviewing candidates together at a wooden table",
-    badge: "Free forever plan",
-    kicker: "Get started free",
-    headline: "Hire like a team 10× your size.",
-    copy: "Screening, assessments and AI interviews — running on autopilot from day one.",
-    chips: [
-      { icon: Zap, text: "Live in 5 minutes" },
-      { icon: TrendingUp, text: "3.1× faster shortlists" },
-    ],
+    badge: "Create your account",
+    kicker: "Get started",
+    headline: "Hiring, organised in one place.",
+    copy: "Screening, assessments and interviews for every role you open.",
   },
 };
 
@@ -104,7 +103,7 @@ function ImagePanel({ mode, dir }: { mode: AuthMode; dir: number }) {
       transition={PANEL_SPRING}
       className="relative h-56 shrink-0 overflow-hidden sm:h-64 md:h-auto md:w-[46%]"
     >
-      {/* Crossfading, sliding photos (Ken Burns on the inner wrapper) */}
+      {/* Crossfading, sliding media background with looping video */}
       <AnimatePresence initial={false} custom={dir}>
         <motion.div
           key={mode}
@@ -116,20 +115,16 @@ function ImagePanel({ mode, dir }: { mode: AuthMode; dir: number }) {
           transition={{ duration: 0.6, ease: EASE }}
           className="absolute inset-0"
         >
-          <motion.div
-            className="relative h-full w-full"
-            animate={{ scale: [1, 1.05, 1] }}
-            transition={{ duration: 18, repeat: Infinity, ease: "easeInOut" }}
-          >
-            <Image
-              src={c.image}
-              alt={c.alt}
-              fill
-              priority
-              sizes="(max-width: 768px) 100vw, 480px"
-              className="object-cover"
+          <div className="relative h-full w-full">
+            <video
+              src={c.video}
+              autoPlay
+              loop
+              muted
+              playsInline
+              className="h-full w-full object-cover"
             />
-          </motion.div>
+          </div>
         </motion.div>
       </AnimatePresence>
 
@@ -157,34 +152,10 @@ function ImagePanel({ mode, dir }: { mode: AuthMode; dir: number }) {
         >
           <div className="flex items-start justify-between gap-3">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-white backdrop-blur-sm">
-              <Sparkles className="size-3" aria-hidden />
+              <ShieldCheck className="size-3" aria-hidden />
               {c.badge}
             </span>
 
-            {/* Floating candidate chip */}
-            <motion.div
-              initial={{ opacity: 0, y: -10 }}
-              animate={{
-                opacity: 1,
-                y: 0,
-                transition: { delay: 0.35, duration: 0.5, ease: EASE },
-              }}
-              className="hidden rounded-xl bg-[#fffdf7]/95 px-3 py-2 shadow-[0_10px_30px_-10px_rgba(0,0,0,0.45)] backdrop-blur md:block"
-            >
-              <div className="flex items-center gap-2.5">
-                <span className="grid size-8 place-items-center rounded-full bg-[#dde0b8] text-[11px] font-bold text-[#3f4821]">
-                  AI
-                </span>
-                <div>
-                  <p className="text-[12px] font-semibold leading-tight text-[#1d1b15]">
-                    Candidate profile
-                  </p>
-                  <p className="text-[10.5px] font-medium leading-tight text-[#6f7c3d]">
-                    Live role fit
-                  </p>
-                </div>
-              </div>
-            </motion.div>
           </div>
 
           <div>
@@ -197,17 +168,6 @@ function ImagePanel({ mode, dir }: { mode: AuthMode; dir: number }) {
             <p className="mt-2.5 hidden max-w-[40ch] text-[13.5px] leading-relaxed text-white/75 sm:block">
               {c.copy}
             </p>
-            <div className="mt-4 hidden flex-wrap gap-2 md:flex">
-              {c.chips.map((chip) => (
-                <span
-                  key={chip.text}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 text-[12px] font-medium text-white/90 backdrop-blur-sm"
-                >
-                  <chip.icon className="size-3.5 text-[#dde0b8]" aria-hidden />
-                  {chip.text}
-                </span>
-              ))}
-            </div>
           </div>
         </motion.div>
       </AnimatePresence>
@@ -222,29 +182,39 @@ function ImagePanel({ mode, dir }: { mode: AuthMode; dir: number }) {
 function FormPanel({
   mode,
   dir,
+  role,
+  onRoleChange,
   success,
   userName,
   notice,
   onToggle,
   onSuccess,
   onNotice,
+  linkNote,
+  target,
+  initialEmail,
 }: {
   mode: AuthMode;
   dir: number;
+  role: UserRole;
+  onRoleChange: (r: UserRole) => void;
   success: boolean;
   userName?: string;
   notice: Notice;
   onToggle: (next: AuthMode) => void;
-  onSuccess: (name?: string) => void;
+  onSuccess: (name?: string, role?: string) => void;
   onNotice: (n: Notice) => void;
+  linkNote: string | null;
+  target: string;
+  initialEmail?: string;
 }) {
   return (
     <motion.div
       layout
       transition={PANEL_SPRING}
-      className="flex min-h-[500px] items-center justify-center p-6 sm:p-10 md:min-h-0 md:p-12"
+      className="flex min-h-[540px] items-center justify-center p-5 sm:p-8 md:min-h-0 md:p-10"
     >
-      <div className="w-full max-w-[400px]">
+      <div className="w-full max-w-[480px]">
         {/* Inline notice (forgot password, Google, …) */}
         <AnimatePresence initial={false}>
           {notice ? (
@@ -252,7 +222,7 @@ function FormPanel({
               key={notice.text}
               role="status"
               initial={{ opacity: 0, height: 0, marginBottom: 0 }}
-              animate={{ opacity: 1, height: "auto", marginBottom: 18 }}
+              animate={{ opacity: 1, height: "auto", marginBottom: 16 }}
               exit={{ opacity: 0, height: 0, marginBottom: 0 }}
               transition={{ duration: 0.35, ease: EASE }}
               className="overflow-hidden"
@@ -282,27 +252,42 @@ function FormPanel({
           ) : null}
         </AnimatePresence>
 
+        {linkNote ? (
+          <div
+            role="note"
+            className="mb-4 flex items-start gap-2.5 rounded-xl border border-[#d3d8ae] bg-[#eef0da] px-3.5 py-3 text-[13px] leading-snug text-[#3f4821]"
+          >
+            <Info className="mt-0.5 size-4 shrink-0 text-[#6f7c3d]" aria-hidden />
+            <span>{linkNote}</span>
+          </div>
+        ) : null}
+
         {/* Direction-aware form swap */}
         <AnimatePresence mode="wait" custom={dir} initial={false}>
           <motion.div
-            key={mode}
+            key={`${mode}-${role}`}
             custom={dir}
             variants={formVariants}
             initial="enter"
             animate="center"
             exit="exit"
-            transition={{ duration: 0.42, ease: EASE }}
+            transition={{ duration: 0.38, ease: EASE }}
           >
             {success ? (
-              <SuccessView mode={mode} name={userName} />
+              <SuccessView mode={mode} name={userName} role={role} target={target} />
             ) : mode === "login" ? (
               <LoginForm
+                role={role}
+                onRoleChange={onRoleChange}
                 onToggle={() => onToggle("signup")}
                 onNotice={onNotice}
                 onSuccess={onSuccess}
+                initialEmail={initialEmail}
               />
             ) : (
               <SignupForm
+                role={role}
+                onRoleChange={onRoleChange}
                 onToggle={() => onToggle("login")}
                 onNotice={onNotice}
                 onSuccess={onSuccess}
@@ -320,11 +305,30 @@ function FormPanel({
 /* ------------------------------------------------------------------ */
 
 export function AuthScreen({ initialMode = "login" }: { initialMode?: AuthMode }) {
-  const [mode, setMode] = useState<AuthMode>(initialMode);
+  const params = useSearchParams();
+  const isConfirmed = params.get("confirmed") === "true";
+  const [mode, setMode] = useState<AuthMode>(() => (isConfirmed ? "login" : initialMode));
+  const [roleChoice, setRole] = useState<UserRole>("RECRUITER");
   const [success, setSuccess] = useState(false);
   const [userName, setUserName] = useState<string | undefined>(undefined);
-  const [notice, setNotice] = useState<Notice>(null);
+  const [userRole, setUserRole] = useState<string | undefined>(undefined);
+  const [notice, setNotice] = useState<Notice>(() =>
+    isConfirmed
+      ? {
+          kind: "success",
+          text: "Your email address has been confirmed! Please sign in with your credentials to receive your sign-in code.",
+        }
+      : null
+  );
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const nextPath = safeNext(params.get("next"));
+  const linkKind = roomKind(nextPath);
+  const linkId = roomId(nextPath);
+  // A room link is for a candidate account, so the role is fixed.
+  const role: UserRole = linkKind ? "CANDIDATE" : roleChoice;
+  const [linkNote, setLinkNote] = useState<string | null>(null);
+  const [target, setTarget] = useState<string>("/portal");
+  const initialEmail = params.get("email") || "";
 
   const isLogin = mode === "login";
   /* Direction of the most recent transition (see variants above) */
@@ -333,15 +337,13 @@ export function AuthScreen({ initialMode = "login" }: { initialMode?: AuthMode }
   const toggle = useCallback((next: AuthMode) => {
     setSuccess(false);
     setUserName(undefined);
+    setUserRole(undefined);
     setNotice(null);
     setMode(next);
     /* Keep the URL in sync without remounting the component */
     try {
-      window.history.replaceState(
-        null,
-        "",
-        next === "login" ? "/login" : "/signup"
-      );
+      const qs = window.location.search;
+      window.history.replaceState(null, "", (next === "login" ? "/login" : "/signup") + qs);
     } catch {
       /* SSR or unsupported — URL stays unchanged, no harm done */
     }
@@ -353,10 +355,86 @@ export function AuthScreen({ initialMode = "login" }: { initialMode?: AuthMode }
     noticeTimer.current = setTimeout(() => setNotice(null), 5000);
   }, []);
 
-  const handleSuccess = useCallback((name?: string) => {
-    setUserName(name);
-    setSuccess(true);
-  }, []);
+  const handleSuccess = useCallback(
+    (name?: string, roleName?: string) => {
+      setUserName(name);
+      if (roleName === "CANDIDATE" || roleName === "RECRUITER") {
+        setRole(roleName as UserRole);
+        setUserRole(roleName);
+      }
+      // Candidates continue to the room they were sent; staff go to the dashboard.
+      const dest =
+        roleName === "CANDIDATE" && nextPath
+          ? nextPath
+          : roleName !== "CANDIDATE" && nextPath && !linkKind
+            ? nextPath
+            : defaultHome(roleName);
+      setTarget(dest);
+      setSuccess(true);
+      window.setTimeout(() => window.location.assign(dest), 700);
+    },
+    [nextPath, linkKind]
+  );
+
+  /* Check for direct email confirmation links (?confirm_token=...) */
+  useEffect(() => {
+    const confirmToken = params.get("confirm_token");
+    if (!confirmToken) return;
+    const emailParam = params.get("email");
+
+    const url = `/api/v1/auth/confirm-email?token=${encodeURIComponent(confirmToken)}${emailParam ? `&email=${encodeURIComponent(emailParam)}` : ""}`;
+    fetch(apiUrl(url), { credentials: "include" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.status === "ok" || data.verified) {
+          showNotice({
+            kind: "success",
+            text: "Your email address has been confirmed! Welcome to EvalixAI.",
+          });
+          if (data.user) {
+            handleSuccess(data.user.name?.split(/\s+/)[0] || emailParam?.split("@")[0], data.user.role);
+          } else {
+            setMode("login");
+          }
+        } else {
+          showNotice({
+            kind: "info",
+            text: data.error || data.message || "Confirmation link was expired or invalid.",
+          });
+        }
+      })
+      .catch(() => {});
+  }, [params, showNotice, handleSuccess]);
+
+  /* A link opened while signed out is for a candidate account only; ask
+     which address it was issued to (masked) so the right credentials are used. */
+  useEffect(() => {
+    if (!linkKind || !linkId) return;
+    let cancelled = false;
+    fetch(apiUrl(`/api/v1/links/${linkKind}/${linkId}`))
+      .then(async (res) => ({ ok: res.ok, data: await res.json().catch(() => ({})) }))
+      .then(({ ok, data }) => {
+        if (cancelled) return;
+        const what = linkKind === "assessment" ? "assessment" : "interview";
+        if (!ok) {
+          setLinkNote(`This ${what} link is not valid. Check that you copied the whole address.`);
+        } else if (!data.usable) {
+          setLinkNote(`This ${what} link is no longer active. Ask the recruiter for a new one.`);
+        } else if (data.email_hint) {
+          setLinkNote(
+            `Your ${what} link was issued for ${data.email_hint}. Sign in, or create an account, with that email address to continue.`
+          );
+        } else {
+          setLinkNote(`Sign in with the account your ${what} link was issued to.`);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLinkNote(`Sign in with the account your ${linkKind} link was issued to.`);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [linkKind, linkId]);
 
   useEffect(
     () => () => {
@@ -404,7 +482,7 @@ export function AuthScreen({ initialMode = "login" }: { initialMode?: AuthMode }
         </header>
 
         {/* Card */}
-        <main className="relative z-10 flex flex-1 items-center justify-center px-4 py-8 sm:px-6">
+        <main id="main-content" className="relative z-10 flex flex-1 items-center justify-center px-4 py-8 sm:px-6">
           <motion.section
             initial={{ opacity: 0, y: 32, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -422,30 +500,36 @@ export function AuthScreen({ initialMode = "login" }: { initialMode?: AuthMode }
               <FormPanel
                 mode={mode}
                 dir={dir}
+                role={role}
+                onRoleChange={setRole}
                 success={success}
                 userName={userName}
                 notice={notice}
                 onToggle={toggle}
                 onSuccess={handleSuccess}
                 onNotice={showNotice}
+                linkNote={linkNote}
+                target={target}
+                initialEmail={initialEmail}
               />
+
             </div>
           </motion.section>
         </main>
 
         {/* Footer */}
-        <footer className="relative z-10 mx-auto flex w-full max-w-7xl items-center justify-between px-5 py-6 text-[12.5px] text-[#8a8578] sm:px-8">
-          <p>© 2026 EvalixAI</p>
+        <footer className="relative z-10 mx-auto flex w-full max-w-7xl flex-col items-center justify-between gap-3 px-5 py-6 text-[12.5px] text-[#6b675c] sm:flex-row sm:px-8">
+          <p>© {new Date().getFullYear()} {SITE.legalName}</p>
           <nav aria-label="Legal" className="flex gap-5">
-            <a href="#" className="transition-colors hover:text-[#55524a]">
+            <Link href="/terms" className="py-1 transition-colors hover:text-[#1d1b15]">
               Terms
-            </a>
-            <a href="#" className="transition-colors hover:text-[#55524a]">
+            </Link>
+            <Link href="/privacy" className="py-1 transition-colors hover:text-[#1d1b15]">
               Privacy
-            </a>
-            <a href="#" className="transition-colors hover:text-[#55524a]">
-              Security
-            </a>
+            </Link>
+            <Link href="/cookies" className="py-1 transition-colors hover:text-[#1d1b15]">
+              Cookies
+            </Link>
           </nav>
         </footer>
       </div>

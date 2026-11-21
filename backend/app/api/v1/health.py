@@ -61,8 +61,16 @@ async def health(request: Request):
         else "disabled",
     }
 
+    services = {
+        "mongo": "ok" if mongo_ok else "down",
+        "redis": "ok" if redis_ok else "down",
+        "qdrant": "ok" if qdrant_ok else "down",
+        "s3": "ok" if minio_ok else "down",
+    }
+
     body: Dict[str, Any] = {
         "status": "healthy" if mongo_ok and redis_ok else "degraded",
+        "services": services,
         "checks": checks,
         "latencyMs": int((time.monotonic() - started) * 1000),
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),

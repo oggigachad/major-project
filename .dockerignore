@@ -1,7 +1,15 @@
 node_modules
 .next
 .git
+backend
+.venv
+__pycache__
+*.pyc
+.pytest_cache
 dev.log
 server.log
 backend/logs
 servers
+security-audit-skill-main
+docs
+*.md

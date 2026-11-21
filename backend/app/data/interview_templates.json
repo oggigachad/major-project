@@ -1,0 +1,230 @@
+{
+  "software": [
+    {
+      "id": "q1",
+      "text": "Could you walk me through a challenging technical problem you solved recently? Describe your architectural approach, the trade-offs you considered, and the final solution.",
+      "topic": "Architecture & Problem Solving",
+      "question_type": "spoken",
+      "expected_competencies": [
+        "System Design",
+        "Scalability",
+        "Trade-offs"
+      ]
+    },
+    {
+      "id": "q2",
+      "text": "Design an in-memory LRU (Least Recently Used) Cache supporting O(1) get and put operations. What data structures would you combine and why?",
+      "topic": "Data Structures Design",
+      "question_type": "theoretical",
+      "expected_competencies": [
+        "Hash Map",
+        "Doubly Linked List",
+        "Cache Design"
+      ]
+    },
+    {
+      "id": "q3",
+      "text": "For a distributed system, explain Consistent Hashing. How does it minimize data movement when servers are added/removed? Describe the virtual nodes approach.",
+      "topic": "Distributed Systems",
+      "question_type": "theoretical",
+      "expected_competencies": [
+        "Consistent Hashing",
+        "Load Balancing",
+        "Distributed Systems"
+      ]
+    },
+    {
+      "id": "q4",
+      "text": "Implement an algorithm to merge K sorted linked lists. Write your solution in the code editor and analyze its time complexity.",
+      "topic": "Live Coding — K-Way Merge (Hard)",
+      "question_type": "coding",
+      "expected_competencies": [
+        "Heaps",
+        "Merge Sort",
+        "Algorithm Complexity"
+      ]
+    },
+    {
+      "id": "q5",
+      "text": "Describe your approach to designing a scalable API rate limiter at the application level. How would you handle distributed scenarios across multiple servers with Redis?",
+      "topic": "System Design",
+      "question_type": "spoken",
+      "expected_competencies": [
+        "Rate Limiting",
+        "Redis",
+        "Distributed Design"
+      ]
+    }
+  ],
+  "frontend": [
+    {
+      "id": "q1",
+      "text": "How do you manage complex client-side state and optimize rendering performance in modern React applications? Describe a real problem you solved involving state management.",
+      "topic": "State Management & Performance",
+      "question_type": "spoken",
+      "expected_competencies": [
+        "React",
+        "Performance",
+        "State Management"
+      ]
+    },
+    {
+      "id": "q2",
+      "text": "Explain the virtual DOM reconciliation algorithm in React. How does React's diffing algorithm (Fiber architecture) decide what to re-render?",
+      "topic": "React Internals",
+      "question_type": "theoretical",
+      "expected_competencies": [
+        "Virtual DOM",
+        "Diffing Algorithm",
+        "React Fiber"
+      ]
+    },
+    {
+      "id": "q3",
+      "text": "Implement a custom debounce hook in React — similar to the Longest Substring Without Repeating Characters optimization. Write it in the code editor.",
+      "topic": "Live Coding — Custom Hook",
+      "question_type": "coding",
+      "expected_competencies": [
+        "React Hooks",
+        "Closures",
+        "Performance Optimization"
+      ]
+    },
+    {
+      "id": "q4",
+      "text": "Walk me through the Critical Rendering Path. How do you measure and optimize Core Web Vitals (LCP, FID, CLS) in a production Next.js application?",
+      "topic": "Web Performance & Metrics",
+      "question_type": "theoretical",
+      "expected_competencies": [
+        "Web Vitals",
+        "CRP",
+        "Next.js Optimization"
+      ]
+    },
+    {
+      "id": "q5",
+      "text": "Describe your strategy for making a frontend application accessible (WCAG 2.1 AA) while maintaining visual design quality. What are the most commonly missed accessibility issues?",
+      "topic": "Accessibility & Inclusivity",
+      "question_type": "spoken",
+      "expected_competencies": [
+        "ARIA",
+        "WCAG",
+        "Semantic HTML"
+      ]
+    }
+  ],
+  "backend": [
+    {
+      "id": "q1",
+      "text": "Describe the most complex backend system you have designed. How did you approach data modeling, API design, and service boundaries?",
+      "topic": "System Architecture",
+      "question_type": "spoken",
+      "expected_competencies": [
+        "API Design",
+        "Data Modeling",
+        "Microservices"
+      ]
+    },
+    {
+      "id": "q2",
+      "text": "Explain database indexing strategies — B-Tree vs Hash vs Covering indexes. When would you choose each for read-heavy vs write-heavy workloads?",
+      "topic": "Database Internals",
+      "question_type": "theoretical",
+      "expected_competencies": [
+        "B-Tree Index",
+        "Query Optimization",
+        "Database Design"
+      ]
+    },
+    {
+      "id": "q3",
+      "text": "Implement an LRU cache server-side with expiry using Redis sorted sets. Describe the data structure and TTL handling in the code editor.",
+      "topic": "Live Coding — Caching",
+      "question_type": "coding",
+      "expected_competencies": [
+        "Redis",
+        "LRU Cache",
+        "TTL Management"
+      ]
+    },
+    {
+      "id": "q4",
+      "text": "How do you handle distributed transactions across microservices? Compare the Saga pattern (choreography vs orchestration) with 2PC (Two-Phase Commit).",
+      "topic": "Distributed Transactions",
+      "question_type": "theoretical",
+      "expected_competencies": [
+        "Saga Pattern",
+        "2PC",
+        "Eventual Consistency"
+      ]
+    },
+    {
+      "id": "q5",
+      "text": "Walk me through your approach to API security — authentication, authorization, rate limiting, and protection against OWASP Top 10. How do you implement JWT rotation?",
+      "topic": "API Security",
+      "question_type": "spoken",
+      "expected_competencies": [
+        "JWT",
+        "OAuth2",
+        "OWASP Security"
+      ]
+    }
+  ],
+  "general": [
+    {
+      "id": "q1",
+      "text": "To start off, could you briefly introduce yourself, describe your technical background, and highlight the one project you are most proud of and why?",
+      "topic": "Introduction & Background",
+      "question_type": "spoken",
+      "expected_competencies": [
+        "Communication",
+        "Self-awareness",
+        "Clarity"
+      ]
+    },
+    {
+      "id": "q2",
+      "text": "What is the time and space complexity of QuickSort vs MergeSort? In what scenarios would you prefer one over the other in production systems?",
+      "topic": "Algorithms Fundamentals",
+      "question_type": "theoretical",
+      "expected_competencies": [
+        "Sorting Algorithms",
+        "Complexity Analysis",
+        "Trade-offs"
+      ]
+    },
+    {
+      "id": "q3",
+      "text": "What is the most impactful technical contribution you have made to a team or project? Describe the challenge, your solution, and its measurable impact.",
+      "topic": "Impact & Execution",
+      "question_type": "spoken",
+      "expected_competencies": [
+        "Leadership",
+        "Execution",
+        "Impact Measurement"
+      ]
+    },
+    {
+      "id": "q4",
+      "text": "Explain the CAP theorem. For a real-time chat application with millions of users, which guarantees — Consistency or Availability — would you prioritize and why?",
+      "topic": "Distributed Systems Fundamentals",
+      "question_type": "theoretical",
+      "expected_competencies": [
+        "CAP Theorem",
+        "AP vs CP",
+        "System Design Trade-offs"
+      ]
+    },
+    {
+      "id": "q5",
+      "text": "Where do you see your technical skills growing in the next two years? What areas are you currently studying or practicing, and how do you approach continuous learning?",
+      "topic": "Growth & Vision",
+      "question_type": "spoken",
+      "expected_competencies": [
+        "Continuous Learning",
+        "Vision",
+        "Drive"
+      ]
+    }
+  ]
+}

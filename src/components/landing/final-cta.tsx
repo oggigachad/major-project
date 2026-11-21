@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { ChevronDown, Sprout } from "lucide-react";
+import { ArrowRight, Sprout } from "lucide-react";
 import { GhostButton, PrimaryButton } from "./shared";
 
 export function FinalCta() {
@@ -12,28 +12,32 @@ export function FinalCta() {
         whileInView={{ opacity: 1, y: 0, scale: 1 }}
         viewport={{ once: true, margin: "-80px" }}
         transition={{ type: "spring", stiffness: 110, damping: 18 }}
-        id="download"
         className="nota-warm-glow relative overflow-hidden rounded-3xl border border-[#e5e2d2] bg-[#fffdf7] px-6 py-16 text-center sm:px-12 sm:py-24"
       >
-        <h2 className="font-serif-display mx-auto max-w-2xl text-balance text-[36px] font-medium leading-[1.06] tracking-[-0.015em] text-[#1d1b15] sm:text-[52px]">
-          Unlimited candidate screenings, free.
+        <p className="text-[13px] font-medium uppercase tracking-[0.14em] text-[#6b675c]">
+          Pricing
+        </p>
+        <h2 className="font-serif-display mx-auto mt-3 max-w-2xl text-balance text-[36px] font-medium leading-[1.06] tracking-[-0.015em] text-[#1d1b15] sm:text-[52px]">
+          Free during early access.
         </h2>
         <p className="mx-auto mt-5 max-w-xl text-[17px] leading-relaxed text-[#55524a]">
-          Screen as many candidates as you like, for as long as you like.
-          Upgrade only when you want team analytics and custom assessments.
+          Every feature is free while EvalixAI is in early access — no credit
+          card and no trial timer. If we introduce paid plans later, pricing
+          will be published here first and you will never be charged unless
+          you choose a plan yourself.
         </p>
         <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
           <PrimaryButton className="h-12 px-7 text-base" href="/signup">
             Start screening free
-            <ChevronDown className="size-4 transition-transform duration-300 group-hover:translate-y-0.5" />
+            <ArrowRight className="size-4 transition-transform duration-300 group-hover:translate-x-0.5" aria-hidden />
           </PrimaryButton>
-          <GhostButton href="#pricing" className="h-12 px-7 text-base">
-            View pricing
+          <GhostButton href="/#contact" className="h-12 px-7 text-base">
+            Talk to us
           </GhostButton>
         </div>
-        <p className="mt-6 flex items-center justify-center gap-1.5 text-[13.5px] text-[#8a8578]">
-          <Sprout className="size-4" />
-          No HR team required
+        <p className="mt-6 flex items-center justify-center gap-1.5 text-[13.5px] text-[#6b675c]">
+          <Sprout className="size-4" aria-hidden />
+          No credit card required
         </p>
       </motion.div>
     </section>

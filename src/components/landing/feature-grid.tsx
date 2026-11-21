@@ -17,7 +17,7 @@ const pillars = [
     n: "01",
     title: "AI-Powered Resume Screening",
     description:
-      "Upload a job description and EvalixAI parses every PDF/DOCX resume, extracts structured fields, and scores each candidate against your requirements using NLP-based semantic matching via Qdrant vector search.",
+      "Upload a job description and EvalixAI parses every PDF/DOCX resume, extracts structured fields, and scores each candidate against your requirements using neural semantic matching and intelligent vector ranking.",
     icon: FileScan,
     bullets: ["PDF & DOCX parsing", "Semantic relevance scoring", "Skill-gap flagging"],
     size: "lg",
@@ -44,7 +44,7 @@ const pillars = [
     n: "04",
     title: "Coding Assessments",
     description:
-      "In-browser code editor supporting Python, Java, C++, JavaScript. Sandboxed Judge0 execution with test cases, static analysis, time/memory limits, and plagiarism detection.",
+      "In-browser code editor supporting Python, Java, C++, JavaScript. Sandboxed code execution with automated test cases, static analysis, time/memory limits, and integrity verification.",
     icon: Code2,
     bullets: ["Multi-language sandbox", "Correctness + quality eval", "Plagiarism detection"],
     size: "sm",

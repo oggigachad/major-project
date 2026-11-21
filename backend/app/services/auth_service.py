@@ -80,7 +80,7 @@ async def create_session(
 async def _session_in_redis(
     redis: Optional[Redis], session_id: str, token_hash: str
 ) -> bool:
-    """True when Redis says the session was revoked (or the entry vanished)."""
+    """True when Redis holds a different token for this session (replay)."""
     if redis is None:
         return False
     try:
@@ -88,7 +88,7 @@ async def _session_in_redis(
     except Exception:
         return False
     if stored is None:
-        return True  # evicted/missing -> treat as revoked
+        return False  # entry evicted or Redis restarted: MongoDB stays authoritative
     return stored != token_hash
 
 
@@ -154,7 +154,15 @@ async def rotate_session(
         return None  # unknown token — nothing to attribute
 
     if session.get("revoked_at"):
-        # Replay of a rotated token -> assume compromise, nuke everything.
+        rotated_at = _as_utc(session.get("rotated_at"))
+        if rotated_at and (_now() - rotated_at).total_seconds() <= settings.refresh_grace_seconds:
+            # Two requests from the same browser raced on one refresh token.
+            # Not a theft: hand out a fresh session instead of revoking all.
+            nxt = await create_session(
+                db, redis, session["user_id"], session.get("user_agent"), session.get("ip")
+            )
+            return {"session": session, "next": nxt}
+        # Replay of a rotated token after the grace window -> assume compromise.
         await revoke_all_user_sessions(db, redis, session["user_id"])
         log.warning("refresh-token REUSE detected — revoked all sessions for %s", session["user_id"])
         return None
@@ -168,7 +176,30 @@ async def rotate_session(
         log.warning("session whitelist mismatch — revoked all sessions for %s", session["user_id"])
         return None
 
-    await revoke_session(db, redis, session["id"])
+    now = _now()
+    claimed = await db.sessions.find_one_and_update(
+        {"id": session["id"], "revoked_at": None},
+        {"$set": {"rotated_at": now, "revoked_at": now}},
+    )
+    if not claimed:
+        # Another concurrent request claimed it first in the race
+        fresh = await db.sessions.find_one({"id": session["id"]})
+        if fresh and fresh.get("revoked_at"):
+            rotated_at = _as_utc(fresh.get("rotated_at"))
+            if rotated_at and (_now() - rotated_at).total_seconds() <= settings.refresh_grace_seconds:
+                nxt = await create_session(
+                    db, redis, fresh["user_id"], fresh.get("user_agent"), fresh.get("ip")
+                )
+                return {"session": fresh, "next": nxt}
+        return None
+
+    if redis is not None:
+        try:
+            await redis.delete(f"sess:{session['id']}")
+            await redis.set(f"rev:{session['id']}", "1", ex=settings.jwt_access_ttl + 60)
+        except Exception:
+            pass
+
     nxt = await create_session(
         db, redis, session["user_id"], session.get("user_agent"), session.get("ip")
     )

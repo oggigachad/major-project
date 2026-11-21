@@ -22,23 +22,15 @@ export function EvalixLogo({
   invert?: boolean;
 }) {
   return (
-    <span className={cn("inline-flex items-center gap-2", className)}>
-      <span
-        aria-hidden
+    <span className={cn("inline-flex items-center gap-2.5", className)}>
+      <img
+        src="/logo.png"
+        alt="EvalixAI Logo"
         className={cn(
-          "grid size-6 place-items-center rounded-[7px]",
-          invert ? "bg-[#f4f2ea]" : "bg-[#1d1b15]"
+          "size-7 object-contain rounded-full shadow-2xs transition-transform hover:scale-105",
+          invert && "brightness-110"
         )}
-      >
-        <svg viewBox="0 0 14 14" className="size-3.5" fill="none">
-          <path
-            d="M3 10.5v2M7 7.5v5M11 4v8.5"
-            stroke={invert ? "#1d1b15" : "#f4f2ea"}
-            strokeWidth="1.6"
-            strokeLinecap="round"
-          />
-        </svg>
-      </span>
+      />
       <span
         className={cn(
           "font-serif-display text-[22px] leading-none tracking-tight",
@@ -57,11 +49,11 @@ export function EvalixLogo({
 export function PrimaryButton({
   children,
   className,
-  href = "#download",
+  href,
 }: {
   children: React.ReactNode;
   className?: string;
-  href?: string;
+  href: string;
 }) {
   return (
     <motion.a
@@ -82,11 +74,11 @@ export function PrimaryButton({
 export function DarkButton({
   children,
   className,
-  href = "#download",
+  href,
 }: {
   children: React.ReactNode;
   className?: string;
-  href?: string;
+  href: string;
 }) {
   return (
     <motion.a
@@ -107,11 +99,11 @@ export function DarkButton({
 export function GhostButton({
   children,
   className,
-  href = "#",
+  href,
 }: {
   children: React.ReactNode;
   className?: string;
-  href?: string;
+  href: string;
 }) {
   return (
     <motion.a
@@ -142,7 +134,7 @@ export function Kicker({
   return (
     <p
       className={cn(
-        "text-[13px] font-medium uppercase tracking-[0.14em] text-[#8a8578]",
+        "text-[13px] font-medium uppercase tracking-[0.14em] text-[#6b675c]",
         className
       )}
     >

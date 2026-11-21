@@ -1,7 +1,13 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import { Fraunces, Inter } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "@/components/ui/toaster";
+import { CookieBanner } from "@/components/site/cookie-banner";
+import { Analytics } from "@/components/site/analytics";
+import { WhatsAppButton } from "@/components/site/whatsapp-button";
+import { SupabaseAuthListener } from "@/components/auth/supabase-auth-listener";
+import { SITE } from "@/lib/site";
 
 const fraunces = Fraunces({
   variable: "--font-fraunces",
@@ -17,9 +23,13 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "EvalixAI — The AI recruiter for early-stage hiring",
-  description:
-    "EvalixAI automates the entire early-stage hiring pipeline for startups and small businesses — AI resume screening, automated assessments, AI mock interviews, sandboxed coding evaluations and data-driven candidate ranking. No HR team required.",
+  metadataBase: new URL(SITE.url),
+  title: {
+    default: SITE.title,
+    template: "%s | EvalixAI",
+  },
+  description: SITE.description,
+  applicationName: SITE.name,
   keywords: [
     "AI recruitment",
     "hiring platform",
@@ -29,27 +39,57 @@ export const metadata: Metadata = {
     "hiring analytics",
     "startup hiring",
   ],
+  alternates: { canonical: "/" },
+  // og:image / twitter:image come from app/opengraph-image.tsx; favicon,
+  // icon and apple-touch-icon from app/favicon.ico, icon.svg, apple-icon.tsx.
   openGraph: {
-    title: "EvalixAI — The AI recruiter for early-stage hiring",
-    description:
-      "Screening, assessments and interviews. Without an HR team.",
-    siteName: "EvalixAI",
     type: "website",
+    locale: "en_US",
+    url: "/",
+    siteName: SITE.name,
+    title: SITE.title,
+    description: SITE.tagline,
   },
+  twitter: {
+    card: "summary_large_image",
+    title: SITE.title,
+    description: SITE.tagline,
+  },
+  ...(SITE.googleSiteVerification
+    ? { verification: { google: SITE.googleSiteVerification } }
+    : {}),
 };
 
-export default function RootLayout({
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: "#f4f2ea",
+};
+
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html lang="en" suppressHydrationWarning data-scroll-behavior="smooth">
       <body
+        suppressHydrationWarning
         className={`${fraunces.variable} ${inter.variable} antialiased bg-background text-foreground`}
       >
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-full focus:bg-[#1d1b15] focus:px-5 focus:py-3 focus:text-[14px] focus:font-medium focus:text-[#f4f2ea]"
+        >
+          Skip to main content
+        </a>
+        <SupabaseAuthListener />
         {children}
         <Toaster />
+        <WhatsAppButton />
+        <CookieBanner />
+        <Analytics nonce={nonce} />
       </body>
     </html>
   );

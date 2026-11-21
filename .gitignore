@@ -25,7 +25,7 @@ backend/.env.example
 
 # databases & infra (local runs)
 servers/
-db/
+/db/
 *.db
 
 # logs
@@ -43,3 +43,6 @@ Thumbs.db
 research/
 tool-results/
 agent-ctx/
+
+# Database backups (scripts/backup.sh)
+backups/

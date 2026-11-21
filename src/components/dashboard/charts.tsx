@@ -10,18 +10,28 @@ import { motion, animate as fmAnimate } from "framer-motion";
 import { EASE } from "@/components/landing/shared";
 import { cn } from "@/lib/utils";
 
-/* Catmull-Rom → cubic bezier smoothing */
-function smoothPath(pts: { x: number; y: number }[]): string {
+/* Catmull-Rom → cubic bezier smoothing (clamped to prevent overshoot below baseline) */
+function smoothPath(pts: { x: number; y: number }[], maxY?: number): string {
   if (pts.length < 2) return "";
+  const allSameY = pts.every((p) => Math.abs(p.y - pts[0].y) < 0.01);
+  if (allSameY) {
+    return `M ${pts[0].x} ${pts[0].y} L ${pts[pts.length - 1].x} ${pts[pts.length - 1].y}`;
+  }
   let d = `M ${pts[0].x} ${pts[0].y}`;
   for (let i = 0; i < pts.length - 1; i++) {
     const p0 = pts[Math.max(0, i - 1)];
     const p1 = pts[i];
     const p2 = pts[i + 1];
     const p3 = pts[Math.min(pts.length - 1, i + 2)];
-    d += ` C ${p1.x + (p2.x - p0.x) / 6} ${p1.y + (p2.y - p0.y) / 6}, ${
+    let c1y = p1.y + (p2.y - p0.y) / 6;
+    let c2y = p2.y - (p3.y - p1.y) / 6;
+    if (typeof maxY === "number") {
+      c1y = Math.min(maxY, c1y);
+      c2y = Math.min(maxY, c2y);
+    }
+    d += ` C ${p1.x + (p2.x - p0.x) / 6} ${c1y}, ${
       p2.x - (p3.x - p1.x) / 6
-    } ${p2.y - (p3.y - p1.y) / 6}, ${p2.x} ${p2.y}`;
+    } ${c2y}, ${p2.x} ${p2.y}`;
   }
   return d;
 }
@@ -103,7 +113,7 @@ export function AreaChart({
             y={H - 8}
             textAnchor="middle"
             fontSize="10.5"
-            fill="#8a8578"
+            fill="#5c584f"
             fontFamily="var(--font-inter)"
           >
             {l}
@@ -114,7 +124,7 @@ export function AreaChart({
           if (!s.values || s.values.length === 0) return null;
           const pts = s.values.map((v, i) => ({ x: x(i), y: y(v) }));
           if (pts.length === 0) return null;
-          const line = smoothPath(pts);
+          const line = smoothPath(pts, bottom);
           const last = pts[pts.length - 1];
           if (!last) return null;
           const area = pts.length > 1 ? `${line} L ${last.x} ${bottom} L ${pts[0].x} ${bottom} Z` : "";
@@ -203,6 +213,13 @@ export function Sparkline({
 
   const max = Math.max(...data);
   const min = Math.min(...data);
+  if (max === 0 && min === 0) {
+    return (
+      <svg viewBox={`0 0 ${W} ${H}`} className={cn("h-8 w-24 opacity-45", className)} aria-hidden>
+        <line x1="2" y1={H - 5} x2={W - 2} y2={H - 5} stroke={color} strokeWidth="1.6" strokeLinecap="round" />
+      </svg>
+    );
+  }
   const span = max - min || 1;
   const pts = data.map((v, i) => ({
     x: (i * W) / Math.max(1, data.length - 1),
@@ -312,7 +329,7 @@ export function ScoreRing({
 export function FunnelBars({ data }: { data: { label: string; value: number }[] }) {
   if (!data || data.length === 0) {
     return (
-      <div className="py-8 text-center text-[13px] text-[#8a8578]">
+      <div className="py-8 text-center text-[13px] text-[#5c584f]">
         No pipeline stages recorded yet.
       </div>
     );
@@ -351,8 +368,8 @@ export function FunnelBars({ data }: { data: { label: string; value: number }[] 
                   "hidden w-[52px] shrink-0 rounded-full px-2 py-0.5 text-center text-[11px] font-semibold tabular-nums sm:block",
                   i === 0 && "opacity-0",
                   conv !== null && conv < 20
-                    ? "bg-[#f2e2da] text-[#a15b48]"
-                    : "bg-[#e9ecd2] text-[#5a662f]"
+                    ? "bg-[#f2e2da] text-[#874332]"
+                    : "bg-[#e9ecd2] text-[#4d5726]"
                 )}
               >
                 {conv !== null ? `${conv}%` : ""}

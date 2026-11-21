@@ -1,11 +1,12 @@
 "use client";
 
 /* ------------------------------------------------------------------ */
-/* Dashboard context — shared state, real-time WebSocket & actions    */
+/* Dashboard context — shared state, live updates and actions          */
 /*                                                                     */
-/* 100% dynamic & API-driven: candidates, jobs, stats, insights and   */
-/* live notifications are synchronized in real time via WebSockets.   */
-/* Zero hard-coded demo data — all updates broadcast to all clients.  */
+/* Candidates, jobs, statistics, insights and notifications all come   */
+/* from the API. Changes made elsewhere (a candidate finishing a test, */
+/* another recruiter moving a stage) arrive over the shared live       */
+/* connection and are merged here.                                     */
 /* ------------------------------------------------------------------ */
 
 import {
@@ -23,7 +24,8 @@ import { AnimatePresence, motion } from "framer-motion";
 import { CheckCircle2, Info, AlertTriangle, Undo2 } from "lucide-react";
 import { EASE } from "@/components/landing/shared";
 import { cn } from "@/lib/utils";
-import { apiFetch, wsUrl } from "@/lib/api-client";
+import { apiFetch } from "@/lib/api-client";
+import { useLive, type LiveStatus } from "@/lib/live";
 import {
   STAGE_FLOW,
   type Candidate,
@@ -47,13 +49,42 @@ export interface DashboardStats {
   upcoming: { id: string; name: string; role: string; when: string; readiness: number }[];
 }
 
+export interface NewJobInput {
+  title: string;
+  dept: string;
+  location: string;
+  type: string;
+  description?: string;
+  required_skills?: string[];
+  min_experience_years?: number;
+  weights?: { resume: number; assessment: number; interview: number; coding: number };
+}
+
 export interface DashUser {
   id: string;
   name: string;
   email: string;
   role: string;
+  org_role?: "OWNER" | "ADMIN" | "RECRUITER" | string;
+  company_membership_status?: "APPROVED" | "PENDING" | "REJECTED" | string;
+  phone?: string | null;
+  location?: string | null;
+  skills?: string | null;
+  experience?: string | null;
+  education?: string | null;
+  profile_photo_url?: string | null;
+  resume_url?: string | null;
+  company_name?: string | null;
+  company_id?: string | null;
+  company_domain?: string | null;
+  designation?: string | null;
+  company_description?: string | null;
+  website?: string | null;
+  company_logo_url?: string | null;
+  company_docs_url?: string | null;
   lastLoginAt?: string | null;
 }
+
 
 interface ToastAction {
   label: string;
@@ -84,7 +115,7 @@ export interface DashboardValue {
   advanceStage: (id: string) => void;
   rejectCandidate: (id: string) => void;
   toggleShortlist: (id: string) => void;
-  addJob: (job: Omit<Job, "id" | "status" | "posted" | "pipeline">) => Promise<boolean>;
+  addJob: (job: NewJobInput) => Promise<boolean>;
   addCandidate: (cand: {
     name: string;
     email: string;
@@ -95,12 +126,15 @@ export interface DashboardValue {
     matched?: string[];
     missing?: string[];
   }) => Promise<boolean>;
+  uploadResume: (file: File, meta?: { name?: string; email?: string; role?: string; job_id?: string }) => Promise<boolean>;
+  screenCandidate: (id: string) => Promise<boolean>;
   generateInsight: () => Promise<void>;
   wsStatus: "connecting" | "connected" | "disconnected";
   notifications: NotificationItem[];
   unreadCount: number;
   markNotificationsRead: () => void;
   clearNotifications: () => void;
+  updateUser: (patch: Partial<DashUser>) => void;
 }
 
 const DashboardContext = createContext<DashboardValue | null>(null);
@@ -125,14 +159,10 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [newJobOpen, setNewJobOpen] = useState(false);
   const [newCandidateOpen, setNewCandidateOpen] = useState(false);
-  const [wsStatus, setWsStatus] = useState<"connecting" | "connected" | "disconnected">("connecting");
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
 
   const toastId = useRef(0);
-  const wsRef = useRef<WebSocket | null>(null);
-  const reconnectTimeoutRef = useRef<number | null>(null);
-  const reconnectAttempts = useRef(0);
 
   const toast = useCallback<DashboardValue["toast"]>((message, opts) => {
     const id = ++toastId.current;
@@ -149,181 +179,200 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       .catch(() => {});
   }, []);
 
-  /* ---------------------- WebSocket connection ---------------------- */
-  useEffect(() => {
-    let unmounted = false;
+  /* ------------------- live updates from the server ------------------- */
+  const wsStatus: LiveStatus = useLive((type, payload) => {
+    switch (type) {
+      case "candidate:updated":
+        if (payload?.id) {
+          setCandidates((list) => list.map((c) => (c.id === payload.id ? { ...c, ...payload } : c)));
+        }
+        break;
 
-    function connectWs() {
-      if (unmounted) return;
-      const url = wsUrl("/api/v1/ws");
-      if (!url) return;
+      case "candidate:stage":
+        if (payload && (payload.id || payload.candidate_id)) {
+          const targetId = payload.id || payload.candidate_id;
+          setCandidates((list) =>
+            list.map((c) =>
+              c.id === targetId
+                ? {
+                    ...c,
+                    stage: String(payload.stage ?? c.stage).toLowerCase() as Stage,
+                    scores: { ...c.scores, ...(payload.scores || {}) },
+                  }
+                : c
+            )
+          );
+        }
+        break;
 
-      setWsStatus("connecting");
-      try {
-        const ws = new WebSocket(url);
-        wsRef.current = ws;
-
-        ws.onopen = () => {
-          if (unmounted) {
-            ws.close();
-            return;
-          }
-          reconnectAttempts.current = 0;
-          setWsStatus("connected");
-        };
-
-        ws.onmessage = (event) => {
-          if (unmounted) return;
-          try {
-            const data = JSON.parse(event.data);
-            const { type, data: payload } = data;
-
-            switch (type) {
-              case "candidate:updated":
-                if (payload && payload.id) {
-                  setCandidates((list) =>
-                    list.map((c) => (c.id === payload.id ? { ...c, ...payload } : c))
-                  );
-                }
-                break;
-
-              case "candidate:created":
-                if (payload && payload.id) {
-                  setCandidates((list) => [
-                    payload,
-                    ...list.filter((c) => c.id !== payload.id),
-                  ]);
-                }
-                break;
-
-              case "job:created":
-                if (payload && payload.id) {
-                  setJobs((list) => [
-                    payload,
-                    ...list.filter((j) => j.id !== payload.id),
-                  ]);
-                }
-                break;
-
-              case "stats:updated":
-                if (payload) {
-                  setStats(payload);
-                }
-                break;
-
-              case "insight:new":
-                if (payload && payload.text) {
-                  setStats((s) =>
-                    s
-                      ? {
-                          ...s,
-                          insights: [payload, ...s.insights.slice(0, 4)],
-                        }
-                      : null
-                  );
-                }
-                break;
-
-              case "notification:new":
-                if (payload) {
-                  setNotifications((prev) => [
-                    {
-                      id: payload.id || `notif-${Date.now()}`,
-                      title: payload.title || "Pipeline Update",
-                      message: payload.message || "",
-                      time: payload.time || "just now",
-                      tone: payload.tone || "olive",
-                      read: false,
-                    },
-                    ...prev.slice(0, 49),
-                  ]);
-                  setUnreadCount((c) => c + 1);
-                  toast(payload.message, {
-                    tone: payload.tone === "error" ? "error" : "info",
-                  });
-                }
-                break;
-
-              default:
-                break;
+      case "user:updated":
+        if (payload) {
+          setUser((prev) => {
+            if (!prev) return prev;
+            if (payload.userId === prev.id || (payload.companyId && payload.companyId === prev.company_id)) {
+              return {
+                ...prev,
+                ...(payload.company_name ? { company_name: payload.company_name } : {}),
+                ...(payload.company_logo_url !== undefined ? { company_logo_url: payload.company_logo_url } : {}),
+              };
             }
-          } catch {
-            /* ignore malformed payload */
-          }
-        };
+            return prev;
+          });
+        }
+        break;
 
-        ws.onclose = () => {
-          if (unmounted) return;
-          setWsStatus("disconnected");
-          const delay = Math.min(1000 * 2 ** reconnectAttempts.current, 10000);
-          reconnectAttempts.current += 1;
-          reconnectTimeoutRef.current = window.setTimeout(connectWs, delay);
-        };
+      case "candidate:deleted":
+        if (payload?.id) setCandidates((list) => list.filter((c) => c.id !== payload.id));
+        break;
 
-        ws.onerror = () => {
-          if (unmounted) return;
-          setWsStatus("disconnected");
-          ws.close();
-        };
-      } catch {
-        setWsStatus("disconnected");
-      }
+      case "candidate:created":
+        if (payload?.id) {
+          setCandidates((list) => [payload, ...list.filter((c) => c.id !== payload.id)]);
+        }
+        break;
+
+      case "job:created":
+      case "job:updated":
+        if (payload?.id) {
+          setJobs((list) => {
+            const exists = list.some((j) => j.id === payload.id);
+            return exists
+              ? list.map((j) => (j.id === payload.id ? payload : j))
+              : [payload, ...list];
+          });
+        }
+        break;
+
+      case "stats:updated":
+        if (payload && (!payload.scope || payload.scope === "personal")) {
+          setStats(payload);
+        }
+        break;
+
+      case "company:member_updated":
+        if (payload?.user_id) {
+          setUser((prev) => {
+            if (!prev || prev.id !== payload.user_id) return prev;
+            return {
+              ...prev,
+              ...(payload.org_role ? { org_role: payload.org_role } : {}),
+              ...(payload.company_membership_status
+                ? { company_membership_status: payload.company_membership_status }
+                : {}),
+            };
+          });
+        }
+        break;
+
+      case "assessment:completed":
+        refreshStats();
+        if (payload?.candidate_name) {
+          toast(
+            `Assessment completed: ${payload.candidate_name} scored ${payload.total_score ?? payload.score ?? 0}%`,
+            { tone: "info" }
+          );
+        }
+        break;
+
+      case "interview:completed":
+        refreshStats();
+        if (payload?.candidate_name) {
+          toast(
+            `Interview completed: ${payload.candidate_name} (${payload.verdict || "Submitted"})`,
+            { tone: "info" }
+          );
+        }
+        break;
+
+      case "proctor:alert":
+        if (payload?.detail || payload?.type) {
+          toast(
+            `Proctor Alert: ${payload.candidate_name || "Candidate"} - ${payload.detail || payload.type}`,
+            { tone: "error" }
+          );
+        }
+        break;
+
+      case "insight:new":
+        if (payload?.text) {
+          setStats((s) => (s ? { ...s, insights: [payload, ...s.insights.slice(0, 4)] } : s));
+        }
+        break;
+
+      case "notification:new":
+        if (payload) {
+          const item: NotificationItem = {
+            id: payload.id || `notif-${Date.now()}`,
+            title: payload.title || "Update",
+            message: payload.message || "",
+            sentAt: payload.sent_at || new Date().toISOString(),
+            tone: payload.tone || "olive",
+            action: payload.action,
+            read: false,
+          };
+          setNotifications((prev) => [item, ...prev.filter((n) => n.id !== item.id).slice(0, 49)]);
+          setUnreadCount((c) => c + 1);
+          toast(item.message || item.title, { tone: payload.tone === "crimson" || payload.tone === "error" ? "error" : "info" });
+        }
+        break;
+
+      default:
+        break;
     }
-
-    connectWs();
-
-    // Heartbeat ping interval
-    const pingTimer = window.setInterval(() => {
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify({ type: "ping" }));
-      }
-    }, 25000);
-
-    return () => {
-      unmounted = true;
-      clearInterval(pingTimer);
-      if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
-      if (wsRef.current) wsRef.current.close();
-    };
-  }, [toast]);
+  });
 
   /* Initial load from the backend */
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const r = await apiFetch("/api/v1/auth/refresh", { method: "POST" });
+        const meRes = await apiFetch("/api/v1/auth/me");
         if (cancelled) return;
-        if (r.status === 401) {
-          router.replace("/login");
+        if (meRes.status === 401) {
+          router.replace("/login?next=/dashboard");
           return;
         }
-        if (r.ok) {
-          const d = await r.json().catch(() => null);
-          if (d?.user) setUser(d.user);
+        const me = meRes.ok ? await meRes.json().catch(() => null) : null;
+        if (me?.user) {
+          if (me.user.role === "CANDIDATE") {
+            router.replace("/portal");
+            return;
+          }
+          setUser(me.user);
         }
 
-        const [cRes, jRes, sRes] = await Promise.all([
+        const [cRes, jRes, sRes, nRes] = await Promise.all([
           apiFetch("/api/v1/candidates"),
           apiFetch("/api/v1/jobs"),
           apiFetch("/api/v1/stats"),
+          apiFetch("/api/v1/notifications"),
         ]);
         if (cancelled) return;
-        const [cData, jData, sData] = await Promise.all([
+        const [cData, jData, sData, nData] = await Promise.all([
           cRes.ok ? cRes.json() : null,
           jRes.ok ? jRes.json() : null,
           sRes.ok ? sRes.json() : null,
+          nRes.ok ? nRes.json() : null,
         ]);
         if (cancelled) return;
         if (cData?.candidates) setCandidates(cData.candidates);
         if (jData?.jobs) setJobs(jData.jobs);
         if (sData) setStats(sData);
-        if (!cRes.ok && cRes.status === 401) {
-          router.replace("/login");
-          return;
+        if (nData?.notifications) {
+          setNotifications(
+            nData.notifications.map((n: any) => ({
+              id: n.id,
+              title: n.title,
+              message: n.message,
+              sentAt: n.sent_at,
+              tone: n.tone,
+              action: n.action,
+              read: true,
+            }))
+          );
         }
       } catch {
-        toast("Could not reach the EvalixAI API — is the backend running?", { tone: "error" });
+        toast("The server could not be reached. Check your connection and try again.", { tone: "error" });
       } finally {
         if (!cancelled) {
           setHydrated(true);
@@ -375,7 +424,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         }
         const idx = STAGE_FLOW.indexOf(c.stage);
         if (idx === -1 || idx === STAGE_FLOW.length - 1) {
-          toast(`${c.name} is already hired. 🎉`, { tone: "info" });
+          toast(`${c.name} is already hired.`, { tone: "info" });
           return list;
         }
         const next = STAGE_FLOW[idx + 1];
@@ -443,16 +492,13 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
 
   const toggleShortlist = useCallback(
     (id: string) => {
-      let next = false;
-      setCandidates((list) => {
-        const c = list.find((x) => x.id === id);
-        if (!c) return list;
-        next = !c.shortlisted;
-        toast(next ? `${c.name} added to shortlist` : `${c.name} removed from shortlist`, {
-          tone: "info",
-        });
-        return list.map((x) => (x.id === id ? { ...x, shortlisted: next } : x));
+      const current = candidates.find((candidate) => candidate.id === id);
+      if (!current) return;
+      const next = !current.shortlisted;
+      toast(next ? `${current.name} added to shortlist` : `${current.name} removed from shortlist`, {
+        tone: "info",
       });
+      setCandidates((list) => list.map((x) => (x.id === id ? { ...x, shortlisted: next } : x)));
       apiFetch(`/api/v1/candidates/${id}`, {
         method: "PATCH",
         headers: JSON_HEADERS,
@@ -468,7 +514,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         })
         .catch(() => toast("Could not update the shortlist.", { tone: "error" }));
     },
-    [applyServerCandidate, refreshStats, toast]
+    [applyServerCandidate, candidates, refreshStats, toast]
   );
 
   const addJob = useCallback<DashboardValue["addJob"]>(
@@ -485,7 +531,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
           return false;
         }
         setJobs((list) => [data.job, ...list.filter((j) => j.id !== data.job.id)]);
-        toast(`"${job.title}" published — EvalixAI started screening applicants`);
+        toast(`"${job.title}" is now open for applications`);
         refreshStats();
         return true;
       } catch {
@@ -506,11 +552,11 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         });
         const data = await r.json().catch(() => ({}));
         if (!r.ok) {
-          toast(data.error ?? "Could not ingest candidate.", { tone: "error" });
+          toast(data.error ?? "Could not add the candidate.", { tone: "error" });
           return false;
         }
         setCandidates((list) => [data.candidate, ...list.filter((c) => c.id !== data.candidate.id)]);
-        toast(`Candidate ${cand.name} added to pipeline`);
+        toast(`${cand.name} was added to the pipeline`);
         refreshStats();
         return true;
       } catch {
@@ -519,6 +565,66 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       }
     },
     [refreshStats, toast]
+  );
+
+  const uploadResume = useCallback<DashboardValue["uploadResume"]>(
+    async (file, meta) => {
+      try {
+        const formData = new FormData();
+        formData.append("file", file);
+        if (meta?.name) formData.append("name", meta.name);
+        if (meta?.email) formData.append("email", meta.email);
+        if (meta?.role) formData.append("role", meta.role);
+        if (meta?.job_id) formData.append("job_id", meta.job_id);
+
+        const r = await apiFetch("/api/v1/candidates/upload", {
+          method: "POST",
+          body: formData,
+        });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) {
+          toast(data.error ?? "Failed to upload and screen resume.", { tone: "error" });
+          return false;
+        }
+        if (data.candidate) {
+          setCandidates((list) => [data.candidate, ...list.filter((c) => c.id !== data.candidate.id)]);
+        }
+        toast(`${data.candidate?.name || meta?.name || "Candidate"} was screened and added to the pipeline`);
+        refreshStats();
+        return true;
+      } catch {
+        toast("Network error while uploading resume.", { tone: "error" });
+        return false;
+      }
+    },
+    [refreshStats, toast]
+  );
+
+  const screenCandidate = useCallback(
+    async (id: string) => {
+      try {
+        toast("Screening the resume...", { tone: "info" });
+        const r = await apiFetch(`/api/v1/candidates/${id}/screen`, {
+          method: "POST",
+          headers: JSON_HEADERS,
+        });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) {
+          toast(data.error ?? "Failed to screen resume.", { tone: "error" });
+          return false;
+        }
+        if (data.candidate) {
+          applyServerCandidate(data.candidate);
+        }
+        toast(`Screening complete: ${data.candidate?.scores?.resume ?? data.screening?.overall_score ?? 0}% match`);
+        refreshStats();
+        return true;
+      } catch {
+        toast("Network error while screening candidate.", { tone: "error" });
+        return false;
+      }
+    },
+    [applyServerCandidate, refreshStats, toast]
   );
 
   const generateInsight = useCallback(async () => {
@@ -530,7 +636,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       if (r.ok) {
         const d = await r.json().catch(() => null);
         if (d?.stats) setStats(d.stats);
-        toast("AI insights generated from live pipeline data", { tone: "info" });
+        toast("Insights refreshed from your pipeline", { tone: "info" });
       }
     } catch {
       toast("Could not refresh AI insights.", { tone: "error" });
@@ -545,6 +651,10 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const clearNotifications = useCallback(() => {
     setNotifications([]);
     setUnreadCount(0);
+  }, []);
+
+  const updateUser = useCallback((patch: Partial<DashUser>) => {
+    setUser((prev) => (prev ? { ...prev, ...patch } : null));
   }, []);
 
   const value = useMemo<DashboardValue>(
@@ -567,12 +677,15 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       toggleShortlist,
       addJob,
       addCandidate,
+      uploadResume,
+      screenCandidate,
       generateInsight,
       wsStatus,
       notifications,
       unreadCount,
       markNotificationsRead,
       clearNotifications,
+      updateUser,
     }),
     [
       candidates,
@@ -590,12 +703,15 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       toggleShortlist,
       addJob,
       addCandidate,
+      uploadResume,
+      screenCandidate,
       generateInsight,
       wsStatus,
       notifications,
       unreadCount,
       markNotificationsRead,
       clearNotifications,
+      updateUser,
     ]
   );
 
