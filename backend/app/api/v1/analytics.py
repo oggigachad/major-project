@@ -4,7 +4,7 @@ collections on each request."""
 
 import csv
 import io
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends, Request
@@ -13,6 +13,7 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from app.api.deps import db_from, get_payload
 from app.core.access import require_recruiter
+from app.core.tenancy import assert_job_in_company, staff_company
 from app.services.pipeline import as_utc
 from app.services.stats_service import _reached
 
@@ -38,35 +39,51 @@ async def get_analytics_overview(
     require_recruiter(claims)
     db: AsyncIOMotorDatabase = db_from(request)
 
-    user_id = str(claims.get("sub") or "")
-    recruiter = await db.users.find_one({"id": user_id}) or {}
-    comp_id = recruiter.get("company_id") or claims.get("company_id")
+    staff = await staff_company(db, claims)
+    user_id = staff["user_id"]
+    comp_id = staff["company_id"]
+    comp_domain = staff["company_domain"]
 
     if str(scope).lower() == "personal":
-        jobs = [j async for j in db.jobs.find({"created_by_id": user_id}, {"slug": 1, "status": 1})]
+        jobs = [
+            j
+            async for j in db.jobs.find(
+                {"created_by_id": user_id, "company_id": comp_id}, {"slug": 1, "status": 1}
+            )
+        ]
         personal_job_slugs = [j["slug"] for j in jobs if j.get("slug")]
-        cand_or: List[Dict[str, Any]] = [{"created_by_id": user_id}, {"created_by": user_id}]
+        cand_or: List[Dict[str, Any]] = [
+            {"created_by_id": user_id, "company_id": comp_id},
+            {"created_by": user_id, "company_id": comp_id},
+        ]
         if personal_job_slugs:
             cand_or.append({"job_id": {"$in": personal_job_slugs}})
         cands = [c async for c in db.candidates.find({"$or": cand_or})]
-    elif comp_id:
-        jobs = [j async for j in db.jobs.find({"company_id": comp_id}, {"slug": 1, "status": 1})]
+    else:
+        job_or: List[Dict[str, Any]] = [{"company_id": comp_id}]
+        if comp_domain:
+            job_or.append({"company_domain": comp_domain})
+        jobs = [j async for j in db.jobs.find({"$or": job_or}, {"slug": 1, "status": 1})]
         company_job_slugs = [j["slug"] for j in jobs if j.get("slug")]
         cand_or = [{"company_id": comp_id}]
+        if comp_domain:
+            cand_or.append({"company_domain": comp_domain})
         if company_job_slugs:
             cand_or.append({"job_id": {"$in": company_job_slugs}})
         cands = [c async for c in db.candidates.find({"$or": cand_or})]
-    else:
-        cands = [c async for c in db.candidates.find({})]
-        jobs = [j async for j in db.jobs.find({}, {"slug": 1, "status": 1})]
 
     cand_slugs = [c["slug"] for c in cands if c.get("slug")]
-    interviews = [
-        i async for i in db.interview_sessions.find(
-            {"candidate_id": {"$in": cand_slugs}} if (user_id or comp_id) else {},
-            {"status": 1},
-        )
-    ]
+    interviews = (
+        [
+            i
+            async for i in db.interview_sessions.find(
+                {"candidate_id": {"$in": cand_slugs}},
+                {"status": 1},
+            )
+        ]
+        if cand_slugs
+        else []
+    )
     total = len(cands)
 
     stage_counts = {k: 0 for k in ("screening", "assessment", "interview", "offer", "hired", "rejected")}
@@ -108,11 +125,12 @@ async def get_analytics_overview(
     hired = [c for c in cands if str(c.get("stage") or "").upper() == "HIRED"]
     hire_days = [d for d in (_days(c.get("created_at"), c.get("updated_at")) for c in hired) if d is not None]
     screen_days = []
-    async for r in db.screening_results.find({}, {"candidate_id": 1, "created_at": 1}):
-        cand = next((c for c in cands if c.get("slug") == r.get("candidate_id")), None)
-        d = _days(cand.get("created_at"), r.get("created_at")) if cand else None
-        if d is not None:
-            screen_days.append(d)
+    if cand_slugs:
+        async for r in db.screening_results.find({"candidate_id": {"$in": cand_slugs}}, {"candidate_id": 1, "created_at": 1}):
+            cand = next((c for c in cands if c.get("slug") == r.get("candidate_id")), None)
+            d = _days(cand.get("created_at"), r.get("created_at")) if cand else None
+            if d is not None:
+                screen_days.append(d)
 
     def buckets(values: List[int]) -> List[Dict[str, Any]]:
         return [{"range": f"{lo}-{hi}", "count": sum(1 for v in values if lo <= v <= hi)} for lo, hi in SCORE_BUCKETS]
@@ -148,12 +166,32 @@ def _safe_csv(val: Any) -> Any:
 @router.get("/export/csv")
 @router.get("/export.csv")
 async def export_ranking(request: Request, job_id: str = "", claims: Dict[str, Any] = Depends(get_payload)):
-    """Ranked candidate report as CSV (SRS FR-5.4, FR-5.9)."""
+    """Ranked candidate report as CSV (SRS FR-5.4, FR-5.9) scoped to the caller's company."""
     require_recruiter(claims)
     db = db_from(request)
-    query: Dict[str, Any] = {"job_id": job_id} if job_id else {}
+    staff = await staff_company(db, claims)
+    comp_id = staff["company_id"]
+    comp_domain = staff["company_domain"]
+
+    job_or: List[Dict[str, Any]] = [{"company_id": comp_id}]
+    if comp_domain:
+        job_or.append({"company_domain": comp_domain})
+    company_jobs = [j async for j in db.jobs.find({"$or": job_or}, {"slug": 1, "title": 1})]
+    jobs = {j["slug"]: j.get("title", "") for j in company_jobs if j.get("slug")}
+
+    if job_id:
+        target_job = await db.jobs.find_one({"slug": job_id})
+        await assert_job_in_company(db, target_job, claims)
+        query: Dict[str, Any] = {"job_id": job_id}
+    else:
+        cand_or: List[Dict[str, Any]] = [{"company_id": comp_id}]
+        if comp_domain:
+            cand_or.append({"company_domain": comp_domain})
+        if jobs:
+            cand_or.append({"job_id": {"$in": list(jobs.keys())}})
+        query = {"$or": cand_or}
+
     rows = [c async for c in db.candidates.find(query).sort([("composite_score", -1), ("match", -1)])]
-    jobs = {j["slug"]: j.get("title", "") async for j in db.jobs.find({}, {"slug": 1, "title": 1})}
 
     buf = io.StringIO()
     out = csv.writer(buf)
@@ -177,7 +215,7 @@ async def export_ranking(request: Request, job_id: str = "", claims: Dict[str, A
                 _safe_csv(c.get("source", "")),
             ]
         )
-    stamp = datetime.utcnow().strftime("%Y%m%d")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
     return Response(
         content=buf.getvalue(),
         media_type="text/csv",

@@ -135,6 +135,8 @@ class Settings(BaseSettings):
     supabase_publishable_key: str = ""
     supabase_secret_key: str = ""
     supabase_jwks_url: str = ""
+    google_client_id: str = ""
+    google_client_secret: str = ""
 
     # ---------------- derived ----------------
     @property

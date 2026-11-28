@@ -45,26 +45,11 @@ async def _current_recruiter_and_company(db, claims: Dict[str, Any]) -> tuple[Di
 
     comp_id = user.get("company_id")
     if not comp_id:
-        identity = canonicalize_company_identity(
-            user.get("company_name"),
-            website=user.get("website"),
-            email=user.get("email"),
+        raise ApiError(
+            403,
+            "Your staff account is not linked to any company workspace.",
+            code="NO_COMPANY",
         )
-        comp_id = identity["company_id"]
-        await db.users.update_one(
-            {"id": user_id},
-            {
-                "$set": {
-                    "company_id": comp_id,
-                    "canonical_brand": identity["canonical_brand"],
-                    "org_role": user.get("org_role") or "OWNER",
-                    "company_membership_status": user.get("company_membership_status") or "APPROVED",
-                }
-            },
-        )
-        user["company_id"] = comp_id
-        user["org_role"] = user.get("org_role") or "OWNER"
-        user["company_membership_status"] = user.get("company_membership_status") or "APPROVED"
 
     comp_doc = await db.companies.find_one({"company_id": comp_id})
     if not comp_doc:
@@ -363,6 +348,7 @@ async def approve_company_member(
     )
     await notify_recruiters(
         db,
+        comp_id,
         "Recruiter Approved",
         f"{target.get('name')} ({target.get('email')}) has been approved to join {comp_doc.get('company_name')}.",
         tone="olive",
@@ -482,6 +468,7 @@ async def update_member_org_role(
     )
     await notify_recruiters(
         db,
+        comp_id,
         "Team Role Updated",
         f"{target.get('name')} is now a Company {new_role.title()} in {comp_doc.get('company_name')}.",
         tone="olive",

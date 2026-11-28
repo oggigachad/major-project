@@ -18,6 +18,7 @@ from app.core.access import is_candidate, require_recruiter
 from app.core.ai_client import run_ai_completion
 from app.core.config import get_settings
 from app.core.guards import ApiError, origin_allowed
+from app.core.tenancy import staff_company
 from app.services.cindy_agent import cindy_agent
 
 log = logging.getLogger("evalix.cindy")
@@ -36,17 +37,18 @@ class CindyChatIn(BaseModel):
 
 @router.get("/status")
 async def get_cindy_status(request: Request, claims: Dict[str, Any] = Depends(get_payload)):
-    """Return Cindy agent operational status and last run metadata."""
+    """Return Cindy agent operational status and last run metadata for the recruiter's company."""
     require_recruiter(claims)
     db = db_from(request)
+    staff = await staff_company(db, claims)
     recent_runs = [
         {k: v for k, v in doc.items() if k != "_id"}
-        async for doc in db.cindy_runs.find().sort("started_at", -1).limit(5)
+        async for doc in db.cindy_runs.find({"company_id": staff["company_id"]}).sort("started_at", -1).limit(5)
     ]
     return {
         "agent_name": "Cindy Autonomous Recruiter",
         "is_running": cindy_agent.is_running,
-        "last_run_at": cindy_agent.last_run_at,
+        "last_run_at": recent_runs[0].get("completed_at") if recent_runs else None,
         "recent_runs": recent_runs,
     }
 
@@ -57,16 +59,19 @@ async def trigger_cindy_autopilot(
     request: Request,
     claims: Dict[str, Any] = Depends(get_payload),
 ):
-    """Trigger an autonomous recruitment triage and advancement cycle."""
+    """Trigger an autonomous recruitment triage and advancement cycle over own company."""
     require_recruiter(claims)
     if not origin_allowed(request):
         raise ApiError(403, "Cross-origin request rejected")
     db = db_from(request)
+    staff = await staff_company(db, claims)
     result = await cindy_agent.execute_autopilot_cycle(
         db,
         redis=redis_from(request),
         qdrant=getattr(request.app.state, "qdrant", None),
-        actor_id=claims["sub"],
+        actor_id=staff["user_id"],
+        company_id=staff["company_id"],
+        company_domain=staff["company_domain"],
         auto_advance=payload.auto_advance,
         min_screen_match=payload.min_screen_match,
         min_assessment_score=payload.min_assessment_score,
@@ -85,6 +90,7 @@ async def chat_with_cindy(
     if not origin_allowed(request):
         raise ApiError(403, "Cross-origin request rejected")
     db = db_from(request)
+    staff = await staff_company(db, claims)
     text = payload.message.lower().strip()
     now = datetime.now(timezone.utc)
     settings = get_settings()
@@ -128,7 +134,10 @@ async def chat_with_cindy(
         }
         update_doc = {k: v for k, v in update_doc.items() if v is not None or k in ("challenge_id", "time_limit_minutes")}
         await db.assessment_configs.update_one({"config_key": key}, {"$set": update_doc}, upsert=True)
-        await broadcast_ws_event("assessment:config_updated", {"owner": claims["sub"], "format": update_doc["format"]})
+        await broadcast_ws_event(
+            "assessment:config_updated",
+            {"owner": claims["sub"], "company_id": staff["company_id"], "format": update_doc["format"]},
+        )
         reply = (
             f"The assessment is now set to {update_doc['question_count']} questions in {update_doc['format']} format. "
             "It applies to every link you issue from now on; links already sent keep the settings they were issued with."

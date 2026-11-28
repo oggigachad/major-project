@@ -7,6 +7,7 @@ from app.api.deps import db_from, get_payload, redis_from
 from app.api.v1.ws import broadcast_ws_event
 from app.core.access import require_recruiter
 from app.core.guards import ApiError, origin_allowed
+from app.core.tenancy import staff_company
 from app.services.stats_service import generate_dynamic_insight, get_stats
 
 router = APIRouter(prefix="/stats", tags=["stats"])
@@ -21,15 +22,13 @@ async def stats(
     require_recruiter(claims)
     db = db_from(request)
     redis = redis_from(request)
-    user_id = str(claims.get("sub") or "")
-    recruiter = await db.users.find_one({"id": user_id}) or {}
-    comp_id = recruiter.get("company_id") or claims.get("company_id")
+    staff = await staff_company(db, claims)
     norm_scope = "company" if str(scope).lower() == "company" else "personal"
     return await get_stats(
         db,
         redis,
-        user_id=user_id,
-        company_id=comp_id,
+        user_id=staff["user_id"],
+        company_id=staff["company_id"],
         scope=norm_scope,
     )
 
@@ -45,9 +44,9 @@ async def generate_insight(
         raise ApiError(403, "Cross-origin request rejected")
     db = db_from(request)
     redis = redis_from(request)
-    user_id = str(claims.get("sub") or "")
-    recruiter = await db.users.find_one({"id": user_id}) or {}
-    comp_id = recruiter.get("company_id") or claims.get("company_id")
+    staff = await staff_company(db, claims)
+    user_id = staff["user_id"]
+    comp_id = staff["company_id"]
     norm_scope = "company" if str(scope).lower() == "company" else "personal"
     insight = await generate_dynamic_insight(
         db,

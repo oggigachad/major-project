@@ -39,6 +39,14 @@ async def publish_candidate(
     if not updated:
         return None
     ser = serialize_candidate(updated)
+    comp_id = str(updated.get("company_id") or "").strip()
+    if not comp_id and updated.get("job_id"):
+        job_doc_c = await db.jobs.find_one({"slug": updated["job_id"]}, {"company_id": 1})
+        comp_id = str((job_doc_c or {}).get("company_id") or "").strip()
+    if comp_id:
+        ser["company_id"] = comp_id
+        ser["companyId"] = comp_id
+
     await invalidate_stats_cache(redis)
     owner_id = updated.get("created_by_id")
     if not owner_id and updated.get("job_id"):
@@ -49,35 +57,43 @@ async def publish_candidate(
         redis,
         force=True,
         user_id=owner_id,
-        company_id=updated.get("company_id"),
+        company_id=comp_id or None,
         scope="personal" if owner_id else "company",
     )
+    if comp_id:
+        stats["company_id"] = comp_id
     await broadcast_ws_event("candidate:updated", ser)
     if stage_event:
-        await broadcast_ws_event(
-            "candidate:stage",
-            {
-                "id": ser["id"],
-                "candidate_id": ser["id"],
-                "email": ser["email"],
-                "stage": ser["stage"],
-                "scores": ser["scores"],
-            },
-        )
-    await broadcast_ws_event("stats:updated", stats)
+        stage_payload: Dict[str, Any] = {
+            "id": ser["id"],
+            "candidate_id": ser["id"],
+            "email": ser["email"],
+            "stage": ser["stage"],
+            "scores": ser["scores"],
+        }
+        if comp_id:
+            stage_payload["company_id"] = comp_id
+        await broadcast_ws_event("candidate:stage", stage_payload)
+    if comp_id:
+        await broadcast_ws_event("stats:updated", stats)
     return ser
 
 
 async def notify_recruiters(
     db: Optional[AsyncIOMotorDatabase],
+    company_id: str,
     title: str,
     message: str,
     tone: str = "olive",
     action: Optional[Dict[str, str]] = None,
 ) -> None:
-    """Persist and broadcast a recruiter notification (survives a page reload)."""
+    """Persist and broadcast a tenant-scoped recruiter notification (survives a page reload)."""
+    comp_id = str(company_id or "").strip()
+    if not comp_id:
+        return
     payload: Dict[str, Any] = {
         "id": f"notif-{uuid.uuid4().hex[:8]}",
+        "company_id": comp_id,
         "title": title,
         "message": message,
         "sent_at": utcnow().isoformat(),

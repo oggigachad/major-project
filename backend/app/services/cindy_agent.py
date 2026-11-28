@@ -29,10 +29,16 @@ class CindyAgent:
         redis=None,
         qdrant=None,
         actor_id: str = "cindy",
+        company_id: str = "",
+        company_domain: str = "",
         auto_advance: bool = True,
         min_screen_match: int = 75,
         min_assessment_score: int = 70,
     ) -> Dict[str, Any]:
+        comp_id = str(company_id or "").strip()
+        if not comp_id:
+            return {"status": "error", "error": "Company workspace required for Cindy autopilot.", "logs": []}
+
         if self.is_running:
             return {"status": "busy", "message": "A cycle is already running."}
 
@@ -45,13 +51,32 @@ class CindyAgent:
         async def step(message: str) -> None:
             entry = f"[{datetime.now(timezone.utc).strftime('%H:%M:%S')}] {message}"
             logs.append(entry)
-            await broadcast_ws_event("cindy:trace", {"execution_id": execution_id, "log": entry})
+            await broadcast_ws_event(
+                "cindy:trace",
+                {"execution_id": execution_id, "company_id": comp_id, "log": entry},
+            )
 
         try:
-            candidates = [c async for c in db.candidates.find({"stage": {"$ne": "REJECTED"}})]
+            job_or: List[Dict[str, Any]] = [{"company_id": comp_id}]
+            if company_domain:
+                job_or.append({"company_domain": company_domain})
+            jobs = {j["slug"]: j async for j in db.jobs.find({"$or": job_or})}
+
+            cand_or: List[Dict[str, Any]] = [{"company_id": comp_id}]
+            if company_domain:
+                cand_or.append({"company_domain": company_domain})
+            if jobs:
+                cand_or.append({"job_id": {"$in": list(jobs.keys())}})
+            company_cand_filter: Dict[str, Any] = {"$or": cand_or}
+
+            candidates = [
+                c
+                async for c in db.candidates.find(
+                    {"$and": [company_cand_filter, {"stage": {"$ne": "REJECTED"}}]}
+                )
+            ]
             await step(f"{len(candidates)} active applicant(s) found.")
 
-            jobs = {j["slug"]: j async for j in db.jobs.find({})}
             unscreened = [c for c in candidates if (c.get("resume_score") or 0) <= 0 and c.get("job_id") in jobs]
             await step(f"{len(unscreened)} applicant(s) still need a resume screening.")
             for cand in unscreened:
@@ -66,7 +91,12 @@ class CindyAgent:
 
             if auto_advance:
                 await step(f"Checking cutoffs: match {min_screen_match}%, assessment {min_assessment_score}%.")
-                for cand in [c async for c in db.candidates.find({"stage": {"$in": ["SCREENING", "ASSESSMENT"]}})]:
+                for cand in [
+                    c
+                    async for c in db.candidates.find(
+                        {"$and": [company_cand_filter, {"stage": {"$in": ["SCREENING", "ASSESSMENT"]}}]}
+                    )
+                ]:
                     stage = str(cand.get("stage")).upper()
                     name = cand.get("name")
                     target = None
@@ -87,10 +117,16 @@ class CindyAgent:
                     actions.append({"type": "stage_advanced", "from": stage, "to": target, "candidate_id": cand["slug"], "candidate_name": name, "reason": reason})
                     await step(f"Moved {name} from {stage.title()} to {target.title()}. {reason}")
                     await publish_candidate(db, redis, cand["slug"])
-                    await notify_recruiters(db, "Candidate advanced", f"{name} moved to {target.title()}. {reason}", tone="olive")
+                    await notify_recruiters(db, comp_id, "Candidate advanced", f"{name} moved to {target.title()}. {reason}", tone="olive")
 
             counts: Dict[str, int] = {}
-            for c in [c async for c in db.candidates.find({"stage": {"$ne": "REJECTED"}}, {"stage": 1})]:
+            for c in [
+                c
+                async for c in db.candidates.find(
+                    {"$and": [company_cand_filter, {"stage": {"$ne": "REJECTED"}}]},
+                    {"stage": 1},
+                )
+            ]:
                 key = str(c.get("stage") or "screening").lower()
                 counts[key] = counts.get(key, 0) + 1
             summary = (
@@ -104,6 +140,7 @@ class CindyAgent:
 
             record = {
                 "execution_id": execution_id,
+                "company_id": comp_id,
                 "started_at": started_at,
                 "completed_at": datetime.now(timezone.utc).isoformat(),
                 "actions_count": len(actions),

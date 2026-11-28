@@ -20,6 +20,7 @@ from app.api.deps import db_from, get_payload, redis_from
 from app.api.v1.ws import broadcast_ws_event
 from app.core.access import is_candidate, owns_candidate, require_recruiter
 from app.core.guards import ApiError, origin_allowed
+from app.core.tenancy import assert_candidate_in_company, assert_job_in_company
 from app.serializers import serialize_candidate
 from app.services import screen_service
 from app.services.evalix_screening.profile_parser import parse_job_profile, parse_resume_profile
@@ -47,6 +48,7 @@ async def parse_candidate_resume(
     candidate = await db.candidates.find_one({"slug": candidate_id})
     if not candidate:
         raise ApiError(404, "Candidate not found")
+    await assert_candidate_in_company(db, candidate, claims)
 
     text = screen_service.candidate_text(candidate)
     profile = parse_resume_profile(text)
@@ -79,6 +81,7 @@ async def parse_job_description(
     job = await db.jobs.find_one({"slug": job_id})
     if not job:
         raise ApiError(404, "Job not found")
+    await assert_job_in_company(db, job, claims)
 
     profile = parse_job_profile(job)
     await db.jobs.update_one(
@@ -107,10 +110,12 @@ async def screen_candidate(
     job = await db.jobs.find_one({"slug": job_id})
     if not job:
         raise ApiError(404, "Job not found")
+    staff = await assert_job_in_company(db, job, claims)
 
     candidate = await db.candidates.find_one({"slug": candidate_id})
     if not candidate:
         raise ApiError(404, "Candidate not found")
+    await assert_candidate_in_company(db, candidate, claims)
 
     qdrant = getattr(request.app.state, "qdrant", None)
     result = await screen_service.screen_single_candidate(db, qdrant, job, candidate)
@@ -118,15 +123,18 @@ async def screen_candidate(
     # Clean MongoDB _id before returning
     result.pop("_id", None)
 
-    # Fetch updated candidate and broadcast to all connected clients
+    # Fetch updated candidate and broadcast to authorized company clients
     redis = redis_from(request)
     if redis:
         await invalidate_stats_cache(redis)
     updated_cand = await db.candidates.find_one({"slug": candidate_id})
     ser_cand = serialize_candidate(updated_cand) if updated_cand else None
-    fresh_stats = await get_stats(db, redis, force=True)
+    fresh_stats = await get_stats(
+        db, redis, force=True, user_id=staff["user_id"], company_id=staff["company_id"], scope="personal"
+    )
 
     if ser_cand:
+        ser_cand["company_id"] = staff["company_id"]
         await broadcast_ws_event("candidate:updated", ser_cand)
     await broadcast_ws_event("stats:updated", fresh_stats)
 
@@ -143,6 +151,7 @@ async def screen_candidate(
         "notification:new",
         {
             "id": f"notif-{uuid.uuid4().hex[:6]}",
+            "company_id": staff["company_id"],
             "title": notif_title,
             "message": notif_msg,
             "time": "just now",
@@ -168,6 +177,7 @@ async def query_candidate_resume(
     candidate = await db.candidates.find_one({"slug": candidate_id})
     if not candidate:
         raise ApiError(404, "Candidate not found")
+    await assert_candidate_in_company(db, candidate, claims)
 
     qdrant = getattr(request.app.state, "qdrant", None)
     from app.services.evalix_screening.rag_service import answer_candidate_query_with_rag
@@ -195,6 +205,7 @@ async def get_screened_candidates(
     job = await db.jobs.find_one({"slug": job_id})
     if not job:
         raise ApiError(404, "Job not found")
+    await assert_job_in_company(db, job, claims)
 
     cursor = db.screening_results.find({"job_id": job_id})
     raw_results = [r async for r in cursor]
@@ -218,8 +229,14 @@ async def get_candidate_screening_detail(
     candidate = await db.candidates.find_one({"slug": candidate_id})
     if not candidate:
         raise ApiError(404, "Candidate not found")
-    if is_candidate(claims) and not owns_candidate(candidate, claims):
-        raise ApiError(403, "This candidate record belongs to another account")
+    if is_candidate(claims):
+        if not owns_candidate(candidate, claims):
+            raise ApiError(403, "This candidate record belongs to another account")
+    else:
+        await assert_candidate_in_company(db, candidate, claims)
+        job_check = await db.jobs.find_one({"slug": job_id})
+        if job_check:
+            await assert_job_in_company(db, job_check, claims)
 
     result = await db.screening_results.find_one(
         {"job_id": job_id, "candidate_id": candidate_id}
@@ -229,6 +246,8 @@ async def get_candidate_screening_detail(
         job = await db.jobs.find_one({"slug": job_id})
         if not job:
             raise ApiError(404, "Job not found")
+        if not is_candidate(claims):
+            await assert_job_in_company(db, job, claims)
         qdrant = getattr(request.app.state, "qdrant", None)
         result = await screen_service.screen_single_candidate(db, qdrant, job, candidate)
 
@@ -250,6 +269,7 @@ async def run_screening_batch(
     job = await db.jobs.find_one({"slug": job_id})
     if not job:
         raise ApiError(404, "Job not found")
+    staff = await assert_job_in_company(db, job, claims)
 
     qdrant = getattr(request.app.state, "qdrant", None)
     screening_output = await screen_service.screen_job(db, qdrant, job, limit=20)
@@ -257,13 +277,16 @@ async def run_screening_batch(
     redis = redis_from(request)
     if redis:
         await invalidate_stats_cache(redis)
-    fresh_stats = await get_stats(db, redis, force=True)
+    fresh_stats = await get_stats(
+        db, redis, force=True, user_id=staff["user_id"], company_id=staff["company_id"], scope="personal"
+    )
     await broadcast_ws_event("stats:updated", fresh_stats)
 
     await broadcast_ws_event(
         "notification:new",
         {
             "id": f"notif-{uuid.uuid4().hex[:6]}",
+            "company_id": staff["company_id"],
             "title": "Batch Screening Complete",
             "message": f"Screened {len(screening_output.get('candidates', []))} candidates for {job['title']}",
             "time": "just now",

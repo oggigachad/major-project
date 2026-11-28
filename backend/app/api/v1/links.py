@@ -15,6 +15,7 @@ from app.core.access import mask_email, require_recruiter
 from app.core.config import get_settings
 from app.core.guards import ApiError, client_ip
 from app.core.rate_limit import parse_rule, rate_limit
+from app.core.tenancy import staff_company
 from app.services.pipeline import as_utc, utcnow
 
 settings = get_settings()
@@ -57,11 +58,14 @@ async def link_context(kind: str, link_id: str, request: Request):
 
 @router.get("/notifications")
 async def list_notifications(request: Request, limit: int = 50, claims: Dict[str, Any] = Depends(get_payload)):
-    """Recent recruiter notifications, so the bell survives a page reload."""
+    """Recent tenant-scoped recruiter notifications, so the bell survives a page reload."""
     require_recruiter(claims)
     db = db_from(request)
+    staff = await staff_company(db, claims)
     rows = [
         {k: v for k, v in n.items() if k not in ("_id", "created_at")}
-        async for n in db.notifications.find({}).sort("created_at", -1).limit(max(1, min(limit, 100)))
+        async for n in db.notifications.find({"company_id": staff["company_id"]})
+        .sort("created_at", -1)
+        .limit(max(1, min(limit, 100)))
     ]
     return {"notifications": rows}

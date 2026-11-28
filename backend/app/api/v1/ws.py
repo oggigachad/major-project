@@ -90,8 +90,22 @@ class ConnectionManager:
 
     @staticmethod
     def _can_receive(event_type: str, data: Any, claims: Dict[str, Any]) -> bool:
-        if (claims.get("role") or "").upper() != "CANDIDATE":
-            return True
+        role = (claims.get("role") or "").upper()
+        if role != "CANDIDATE":
+            # Staff receive only events matching their company_id, or explicit personal events
+            if not isinstance(data, dict):
+                return False
+            ev_comp = str(data.get("company_id") or data.get("companyId") or "").strip()
+            staff_comp = str(claims.get("company_id") or "").strip()
+            if ev_comp:
+                return bool(staff_comp and ev_comp == staff_comp)
+            # Events without company_id go to nobody except their explicit subject
+            sub = str(claims.get("sub") or "").strip()
+            explicit_subject = str(
+                data.get("userId") or data.get("owner") or data.get("target_user_id") or ""
+            ).strip()
+            return bool(sub and explicit_subject and sub == explicit_subject)
+
         if event_type in PUBLIC_EVENTS:
             return True
         if event_type not in CANDIDATE_EVENTS:
@@ -249,10 +263,17 @@ async def websocket_endpoint(websocket: WebSocket):
     db = getattr(websocket.app.state, "db", None)
     if db is not None:
         session = await db.sessions.find_one({"id": claims["sid"], "revoked_at": None}, {"id": 1})
-        user = await db.users.find_one({"id": claims["sub"]}, {"id": 1})
+        user = await db.users.find_one(
+            {"id": claims["sub"]}, {"id": 1, "company_id": 1, "company_domain": 1, "role": 1}
+        )
         if not session or not user:
             await websocket.close(code=1008, reason="Session expired")
             return
+        claims = dict(claims)
+        claims["company_id"] = str(user.get("company_id") or "").strip()
+        claims["company_domain"] = str(user.get("company_domain") or "").strip().lower()
+        if user.get("role"):
+            claims["role"] = user["role"]
 
     await ws_manager.connect(websocket, claims)
 
@@ -299,13 +320,23 @@ async def websocket_endpoint(websocket: WebSocket):
             elif msg_type == "get_stats":
                 if (claims.get("role") or "").upper() == "CANDIDATE":
                     continue
+                comp_id = str(claims.get("company_id") or "").strip()
+                if not comp_id:
+                    continue
                 app = websocket.app
                 db = getattr(app.state, "db", None)
                 redis = getattr(app.state, "redis", None)
                 if db is not None:
                     from app.services.stats_service import get_stats
 
-                    stats = await get_stats(db, redis, force=True)
+                    stats = await get_stats(
+                        db,
+                        redis,
+                        force=True,
+                        user_id=str(claims.get("sub") or ""),
+                        company_id=comp_id,
+                        scope="personal",
+                    )
                     await websocket.send_text(
                         json.dumps({"type": "stats:updated", "data": stats})
                     )
@@ -316,6 +347,12 @@ async def websocket_endpoint(websocket: WebSocket):
                         json.dumps({"type": "error", "message": "Recruiter access required"})
                     )
                     continue
+                comp_id = str(claims.get("company_id") or "").strip()
+                if not comp_id:
+                    await websocket.send_text(
+                        json.dumps({"type": "error", "message": "Company workspace required"})
+                    )
+                    continue
 
                 app = websocket.app
                 db = getattr(app.state, "db", None)
@@ -323,12 +360,16 @@ async def websocket_endpoint(websocket: WebSocket):
                 if db is not None:
                     from app.services.stats_service import generate_dynamic_insight
 
-                    insight = await generate_dynamic_insight(db, redis)
+                    insight = await generate_dynamic_insight(
+                        db, redis, user_id=str(claims.get("sub") or ""), company_id=comp_id
+                    )
+                    insight["company_id"] = comp_id
                     await ws_manager.broadcast("insight:new", insight)
                     await ws_manager.broadcast(
                         "notification:new",
                         {
                             "id": f"notif-{uuid.uuid4().hex[:6]}",
+                            "company_id": comp_id,
                             "title": "AI Pipeline Insight",
                             "message": insight.get("text", "New hiring trend detected."),
                             "time": "just now",

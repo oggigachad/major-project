@@ -92,22 +92,9 @@ async def authorize_candidate_view(
         if str(cand.get("stage") or "").upper() == "REJECTED":
             raise _closed(action)
     else:
-        # Recruiter: verify multi-tenant organization boundary
-        recruiter = await db.users.find_one({"id": claims.get("sub")}) or {}
-        rec_comp_id = recruiter.get("company_id") or claims.get("company_id")
-        rec_domain = recruiter.get("company_domain")
-        cand_comp_id = cand.get("company_id")
-        cand_domain = cand.get("company_domain")
-
-        if not cand_comp_id and cand.get("job_id"):
-            job = await db.jobs.find_one({"slug": cand["job_id"]})
-            if job:
-                cand_comp_id = job.get("company_id")
-                cand_domain = job.get("company_domain")
-
-        if rec_comp_id and cand_comp_id:
-            if rec_comp_id != cand_comp_id and (not rec_domain or not cand_domain or rec_domain != cand_domain):
-                raise ApiError(403, "Access denied: Candidate belongs to another company workspace", code="CROSS_TENANT_FORBIDDEN")
+        # Recruiter: verify multi-tenant organization boundary (fail closed if either side lacks company)
+        from app.core.tenancy import assert_candidate_in_company
+        await assert_candidate_in_company(db, cand, claims)
 
 
 async def authorize_candidate_owner(

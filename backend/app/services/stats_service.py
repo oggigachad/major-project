@@ -102,9 +102,17 @@ async def get_stats(
 
     now = datetime.now(timezone.utc)
     if scope == "personal" and user_id:
-        jobs = [j async for j in db.jobs.find({"created_by_id": user_id}, {"slug": 1, "status": 1})]
+        job_filter: Dict[str, Any] = {"created_by_id": user_id}
+        if company_id:
+            job_filter["company_id"] = company_id
+        jobs = [j async for j in db.jobs.find(job_filter, {"slug": 1, "status": 1})]
         personal_job_slugs = [j["slug"] for j in jobs if j.get("slug")]
         cand_or: List[Dict[str, Any]] = [{"created_by_id": user_id}, {"created_by": user_id}]
+        if company_id:
+            cand_or = [
+                {"created_by_id": user_id, "company_id": company_id},
+                {"created_by": user_id, "company_id": company_id},
+            ]
         if personal_job_slugs:
             cand_or.append({"job_id": {"$in": personal_job_slugs}})
         candidates = [c async for c in db.candidates.find({"$or": cand_or})]
@@ -116,8 +124,8 @@ async def get_stats(
             cand_or.append({"job_id": {"$in": company_job_slugs}})
         candidates = [c async for c in db.candidates.find({"$or": cand_or})]
     else:
-        candidates = [c async for c in db.candidates.find({})]
-        jobs = [j async for j in db.jobs.find({}, {"slug": 1, "status": 1})]
+        candidates = []
+        jobs = []
 
     cand_slugs = [c["slug"] for c in candidates if c.get("slug")]
 
@@ -151,24 +159,24 @@ async def get_stats(
     stale_top = sum(
         1 for c in candidates if (c.get("match") or 0) >= 90 and age_minutes(c.get("updated_at"), 0) >= 7200
     )
-    assess_filter: Dict[str, Any] = {"candidate_id": {"$in": cand_slugs}} if (user_id or company_id) else {}
+    assess_filter: Dict[str, Any] = {"candidate_id": {"$in": cand_slugs}}
     facts = {
         "total": len(candidates),
         "top_matches": top_matches,
         "stale_top": stale_top,
         "assessment_waiting": (
             await db.assessments.count_documents({**assess_filter, "status": "SCHEDULED"})
-            if (cand_slugs or not (user_id or company_id))
+            if cand_slugs
             else 0
         ),
         "interview_waiting": (
             await db.interview_sessions.count_documents({**assess_filter, "status": "READY"})
-            if (cand_slugs or not (user_id or company_id))
+            if cand_slugs
             else 0
         ),
         "flagged": (
             await db.assessments.count_documents({**assess_filter, "status": "INVALIDATED"})
-            if (cand_slugs or not (user_id or company_id))
+            if cand_slugs
             else 0
         ),
     }
@@ -182,27 +190,30 @@ async def get_stats(
     insights += [{"tone": i.get("tone", "ink"), "text": i["text"]} for i in saved if i.get("text")]
 
     upcoming: List[Dict[str, Any]] = []
-    sess_query: Dict[str, Any] = {"status": {"$in": ["READY", "IN_PROGRESS"]}}
-    if user_id or company_id:
-        sess_query["candidate_id"] = {"$in": cand_slugs}
-    sessions = db.interview_sessions.find(sess_query).sort("created_at", -1).limit(4)
-    async for sess in sessions:
-        cand = next((c for c in candidates if c.get("slug") == sess.get("candidate_id")), None)
-        if not cand:
-            continue
-        mins = age_minutes(sess.get("started_at") or sess.get("created_at"), 0)
-        upcoming.append(
-            {
-                "id": cand["slug"],
-                "name": cand.get("name"),
-                "role": cand.get("role"),
-                "when": ("In progress" if sess["status"] == "IN_PROGRESS" else f"Invited {max(1, mins // 60) if mins >= 60 else mins}{'h' if mins >= 60 else 'm'} ago"),
-                "readiness": cand.get("match", 0),
-            }
-        )
+    if cand_slugs:
+        sess_query: Dict[str, Any] = {
+            "status": {"$in": ["READY", "IN_PROGRESS"]},
+            "candidate_id": {"$in": cand_slugs},
+        }
+        sessions = db.interview_sessions.find(sess_query).sort("created_at", -1).limit(4)
+        async for sess in sessions:
+            cand = next((c for c in candidates if c.get("slug") == sess.get("candidate_id")), None)
+            if not cand:
+                continue
+            mins = age_minutes(sess.get("started_at") or sess.get("created_at"), 0)
+            upcoming.append(
+                {
+                    "id": cand["slug"],
+                    "name": cand.get("name"),
+                    "role": cand.get("role"),
+                    "when": ("In progress" if sess["status"] == "IN_PROGRESS" else f"Invited {max(1, mins // 60) if mins >= 60 else mins}{'h' if mins >= 60 else 'm'} ago"),
+                    "readiness": cand.get("match", 0),
+                }
+            )
 
     stats: Dict[str, Any] = {
         "scope": scope,
+        "company_id": company_id or "",
         "kpis": {
             "activeJobs": sum(1 for j in jobs if str(j.get("status") or "").upper() == "OPEN"),
             "totalCandidates": len(candidates),
@@ -240,13 +251,25 @@ async def generate_dynamic_insight(
     """Ask the AI provider for one sentence about the live pipeline and keep it."""
     base_filter: Dict[str, Any] = {}
     if user_id:
-        personal_jobs = [j["slug"] async for j in db.jobs.find({"created_by_id": user_id}, {"slug": 1})]
-        or_clauses: List[Dict[str, Any]] = [{"created_by_id": user_id}, {"created_by": user_id}]
+        job_q: Dict[str, Any] = {"created_by_id": user_id}
+        if company_id:
+            job_q["company_id"] = company_id
+        personal_jobs = [j["slug"] async for j in db.jobs.find(job_q, {"slug": 1})]
+        or_clauses: List[Dict[str, Any]] = (
+            [
+                {"created_by_id": user_id, "company_id": company_id},
+                {"created_by": user_id, "company_id": company_id},
+            ]
+            if company_id
+            else [{"created_by_id": user_id}, {"created_by": user_id}]
+        )
         if personal_jobs:
             or_clauses.append({"job_id": {"$in": personal_jobs}})
         base_filter = {"$or": or_clauses}
     elif company_id:
         base_filter = {"company_id": company_id}
+    else:
+        return {"tone": "ink", "text": "No company workspace configured.", "company_id": ""}
 
     total = await db.candidates.count_documents(base_filter)
     screening = await db.candidates.count_documents({**base_filter, "stage": "SCREENING"})
@@ -297,4 +320,4 @@ async def generate_dynamic_insight(
         }
     )
     await invalidate_stats_cache(redis)
-    return {"tone": tone, "text": text}
+    return {"tone": tone, "text": text, "company_id": company_id or ""}

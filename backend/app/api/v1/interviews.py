@@ -29,6 +29,11 @@ from app.core.access import (
 from app.core.config import get_settings
 from app.core.guards import ApiError, origin_allowed
 from app.core.rate_limit import parse_rule, rate_limit
+from app.core.tenancy import (
+    assert_candidate_in_company,
+    resolve_candidate_company,
+    staff_company,
+)
 from app.services import auth_service, mailer
 from app.services.evalix_interview import (
     build_questions,
@@ -195,10 +200,12 @@ async def ensure_candidate_interview(
     questions = await build_questions(role_title, job, profile_text, prefs["question_count"])
 
     now = utcnow()
+    cand_comp = str(cand.get("company_id") or (job or {}).get("company_id") or "").strip()
     session_id = f"int-{secrets.token_hex(8)}"
     doc = {
         "session_id": session_id,
         "candidate_id": cand["slug"],
+        "company_id": cand_comp,
         "candidate_name": cand.get("name"),
         "invited_email": str(cand["email"]).lower(),
         "role_title": role_title,
@@ -228,16 +235,23 @@ async def ensure_candidate_interview(
     await publish_candidate(db, redis, cand["slug"])
     await broadcast_ws_event(
         "interview:assigned",
-        _event(doc, cand, role_title=role_title, modality=prefs["modality"], path=f"/interview/{session_id}"),
+        _event(doc, cand, company_id=cand_comp, role_title=role_title, modality=prefs["modality"], path=f"/interview/{session_id}"),
     )
     return doc
 
 
 def _event(session: Dict[str, Any], cand: Dict[str, Any], **extra: Any) -> Dict[str, Any]:
+    comp_id = str(
+        extra.pop("company_id", None)
+        or session.get("company_id")
+        or cand.get("company_id")
+        or ""
+    ).strip()
     return {
         "session_id": session["session_id"],
         "id": cand.get("slug"),
         "candidate_id": cand.get("slug"),
+        "company_id": comp_id,
         "user_id": cand.get("user_id"),
         "email": cand.get("email"),
         "candidate_name": cand.get("name"),
@@ -284,44 +298,46 @@ async def list_interviews(
 ):
     require_recruiter(claims)
     db = db_from(request)
+    staff = await staff_company(db, claims)
+    user_id = staff["user_id"]
+    comp_id = staff["company_id"]
+    comp_domain = staff["company_domain"]
+
     query: Dict[str, Any] = {}
     if status and status.lower() != "all":
         query["status"] = status.upper()
 
-    user_id = str(claims.get("sub") or "")
-    recruiter = await db.users.find_one({"id": user_id}) or {}
-    comp_id = recruiter.get("company_id") or claims.get("company_id")
-    comp_domain = recruiter.get("company_domain")
-
     if str(scope).lower() == "company":
-        if comp_id or comp_domain:
-            comp_or = []
-            if comp_id:
-                comp_or.append({"company_id": comp_id})
-            if comp_domain:
-                comp_or.append({"company_domain": comp_domain})
-            company_job_slugs = [
-                j["slug"] async for j in db.jobs.find({"$or": comp_or}, {"slug": 1})
-            ]
-            if company_job_slugs:
-                comp_or.append({"job_id": {"$in": company_job_slugs}})
-            company_cand_slugs = [
-                c["slug"] async for c in db.candidates.find({"$or": comp_or}, {"slug": 1})
-            ]
-            query["candidate_id"] = {"$in": company_cand_slugs}
-    else:
-        # Personal scope: only interviews created by this recruiter or for their personal candidates
-        personal_job_slugs = [
-            j["slug"] async for j in db.jobs.find({"created_by_id": user_id}, {"slug": 1})
+        comp_or: list = [{"company_id": comp_id}]
+        if comp_domain:
+            comp_or.append({"company_domain": comp_domain})
+        company_job_slugs = [
+            j["slug"] async for j in db.jobs.find({"$or": comp_or}, {"slug": 1})
         ]
-        cand_or: list = [{"created_by_id": user_id}, {"created_by": user_id}]
+        if company_job_slugs:
+            comp_or.append({"job_id": {"$in": company_job_slugs}})
+        company_cand_slugs = [
+            c["slug"] async for c in db.candidates.find({"$or": comp_or}, {"slug": 1})
+        ]
+        query["candidate_id"] = {"$in": company_cand_slugs}
+    else:
+        # Personal scope: only interviews created by this recruiter or for their personal candidates within their company
+        personal_job_slugs = [
+            j["slug"] async for j in db.jobs.find({"created_by_id": user_id, "company_id": comp_id}, {"slug": 1})
+        ]
+        cand_or: list = [
+            {"created_by_id": user_id, "company_id": comp_id},
+            {"created_by": user_id, "company_id": comp_id},
+        ]
         if personal_job_slugs:
             cand_or.append({"job_id": {"$in": personal_job_slugs}})
         personal_cand_slugs = [
             c["slug"] async for c in db.candidates.find({"$or": cand_or}, {"slug": 1})
         ]
         query["$or"] = [
-            {"created_by": user_id},
+            {"created_by": user_id, "candidate_id": {"$in": personal_cand_slugs}}
+            if personal_cand_slugs
+            else {"created_by": user_id, "company_id": comp_id},
             {"candidate_id": {"$in": personal_cand_slugs}},
         ]
 
@@ -354,6 +370,7 @@ async def issue_link(body: LinkIn, request: Request, claims: Dict[str, Any] = De
     cand = await find_candidate(db, body.candidate_id)
     if not cand:
         raise ApiError(404, "Candidate not found")
+    staff = await assert_candidate_in_company(db, cand, claims)
     if str(cand.get("stage") or "").upper() == "REJECTED":
         raise ApiError(409, "This candidate was rejected. Restore them before scheduling an interview.")
     if not cand.get("email"):
@@ -410,6 +427,7 @@ async def issue_link(body: LinkIn, request: Request, claims: Dict[str, Any] = De
     doc = {
         "session_id": session_id,
         "candidate_id": cand["slug"],
+        "company_id": staff["company_id"],
         "candidate_name": cand.get("name"),
         "invited_email": str(cand["email"]).lower(),
         "role_title": f"{role_title} (HR Round)" if round_type == "hr" and "hr" not in role_title.lower() else role_title,
@@ -459,7 +477,14 @@ async def issue_link(body: LinkIn, request: Request, claims: Dict[str, Any] = De
     await publish_candidate(db, redis, cand["slug"], stage_event=False)
     await broadcast_ws_event(
         "interview:assigned",
-        {"session_id": session_id, "id": cand["slug"], "candidate_id": cand["slug"], "email": cand.get("email"), "path": path},
+        {
+            "session_id": session_id,
+            "id": cand["slug"],
+            "candidate_id": cand["slug"],
+            "company_id": staff["company_id"],
+            "email": cand.get("email"),
+            "path": path,
+        },
     )
     return {
         "session": _summary(doc),
@@ -572,9 +597,10 @@ async def start_interview(session_id: str, request: Request, claims: Dict[str, A
     )
     fresh = await db.interview_sessions.find_one({"session_id": session_id}) or session
     if res.modified_count:
-        await broadcast_ws_event("interview:started", _event(fresh, cand))
+        cand_comp = (await resolve_candidate_company(db, cand)).get("company_id", "")
+        await broadcast_ws_event("interview:started", _event(fresh, cand, company_id=cand_comp))
         await notify_recruiters(
-            db, "Interview started", f"{cand.get('name')} entered the interview room.", tone="ink",
+            db, cand_comp, "Interview started", f"{cand.get('name')} entered the interview room.", tone="ink",
             action={"label": "Open", "tab": "interviews"},
         )
     return {"session": _candidate_view(fresh), "resumed": False}
@@ -645,12 +671,15 @@ async def respond_to_question(
     )
     if not updated:
         raise ApiError(409, "That question was already answered.", code="ALREADY_ANSWERED")
+    cand_comp = (await resolve_candidate_company(db, cand)).get("company_id", "")
     await broadcast_ws_event(
         "interview:message",
         {
             "session_id": session_id,
             "candidate_id": cand.get("slug"),
+            "company_id": cand_comp,
             "user_id": cand.get("user_id"),
+            "email": cand.get("email"),
             "question_index": idx,
             "is_complete": done,
             "ai_message": reply,
@@ -788,10 +817,18 @@ async def complete_interview(session_id: str, request: Request, claims: Dict[str
     await auth_service.log_activity(
         db, session.get("created_by") or "system", "interview_completed", f"{cand.get('name')}: {overall}% ({scorecard.get('verdict')})"
     )
+    cand_comp = (await resolve_candidate_company(db, cand)).get("company_id", "")
     ser = await publish_candidate(db, redis, cand["slug"])
     await broadcast_ws_event(
         "interview:completed",
-        _event(fresh, cand, overall_score=overall, verdict=scorecard.get("verdict"), stage=(ser or {}).get("stage")),
+        _event(
+            fresh,
+            cand,
+            company_id=cand_comp,
+            overall_score=overall,
+            verdict=scorecard.get("verdict"),
+            stage=(ser or {}).get("stage"),
+        ),
     )
     await email_recruiter(
         db,
@@ -802,6 +839,7 @@ async def complete_interview(session_id: str, request: Request, claims: Dict[str
     )
     await notify_recruiters(
         db,
+        cand_comp,
         "Interview completed",
         f"{cand.get('name')} finished the interview with {overall}% ({scorecard.get('verdict')}).",
         tone="olive" if passed else "amber",
@@ -844,8 +882,12 @@ async def abandon_interview(session_id: str, request: Request, claims: Dict[str,
             },
         )
         fresh = await db.interview_sessions.find_one({"session_id": session_id}) or session
+        cand_comp = (await resolve_candidate_company(db, cand)).get("company_id", "")
         await publish_candidate(db, redis, cand["slug"])
-        await broadcast_ws_event("interview:completed", _event(fresh, cand, overall_score=scorecard.get("overall_score", 0)))
+        await broadcast_ws_event(
+            "interview:completed",
+            _event(fresh, cand, company_id=cand_comp, overall_score=scorecard.get("overall_score", 0)),
+        )
         return {"status": "closed", "session": _candidate_view(fresh)}
     return {"status": "closed", "session": _candidate_view(session)}
 
@@ -916,10 +958,15 @@ async def update_webrtc_signal(
     updated = await db.interview_sessions.find_one_and_update(
         {"session_id": session_id}, op, return_document=True
     ) or session
+    cand_comp = (await resolve_candidate_company(db, cand)).get("company_id", "")
     await broadcast_ws_event(
         "interview:webrtc_signal",
         {
             "session_id": session_id,
+            "candidate_id": cand.get("slug"),
+            "user_id": cand.get("user_id"),
+            "email": cand.get("email"),
+            "company_id": cand_comp,
             "recruiter_peer_id": updated.get("recruiter_peer_id"),
             "candidate_peer_id": updated.get("candidate_peer_id"),
             "jitsi_room": updated.get("jitsi_room"),
@@ -974,11 +1021,16 @@ async def interview_proctor_event(
         {"$push": {"proctoring_flags": violation}, "$set": {"updated_at": now}},
     )
     strikes = int((updated or {}).get("proctor_strikes") or 1)
+    cand_comp = (await resolve_candidate_company(db, cand)).get("company_id", "")
     await broadcast_ws_event(
         "proctor:alert",
         {
             "interview_id": session_id,
             "session_id": session_id,
+            "candidate_id": cand.get("slug"),
+            "user_id": cand.get("user_id"),
+            "email": cand.get("email"),
+            "company_id": cand_comp,
             "candidate_name": cand.get("name"),
             "violation": violation,
             "strikes": strikes,

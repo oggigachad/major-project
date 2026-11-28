@@ -11,6 +11,7 @@ from app.api.v1.ws import broadcast_ws_event
 from app.core.access import require_recruiter
 from app.core.config import get_settings
 from app.core.guards import ApiError, origin_allowed
+from app.core.tenancy import assert_job_in_company, staff_company
 from app.schemas.requests import JobCreateIn, JobUpdateIn
 from app.serializers import serialize_job
 from app.services import auth_service, screen_service
@@ -102,23 +103,21 @@ async def list_jobs(
 ):
     require_recruiter(claims)
     db = db_from(request)
-    user_id = str(claims.get("sub") or "")
-    recruiter = await db.users.find_one({"id": user_id}) or {}
-    comp_id = recruiter.get("company_id") or claims.get("company_id")
-    comp_domain = recruiter.get("company_domain")
+    staff = await staff_company(db, claims)
+    user_id = staff["user_id"]
+    comp_id = staff["company_id"]
+    comp_domain = staff["company_domain"]
 
     query: Dict[str, Any] = {}
     if str(scope).lower() == "company":
-        or_clauses = []
-        if comp_id:
-            or_clauses.append({"company_id": comp_id})
+        or_clauses = [{"company_id": comp_id}]
         if comp_domain:
             or_clauses.append({"company_domain": comp_domain})
-        if or_clauses:
-            query["$or"] = or_clauses
+        query["$or"] = or_clauses
     else:
-        # Personal scope: only jobs created by this recruiter
+        # Personal scope: only jobs created by this recruiter within their company
         query["created_by_id"] = user_id
+        query["company_id"] = comp_id
 
     rows = [d async for d in db.jobs.find(query).sort([("created_at", -1)])]
     jobs = await _with_pipeline(db, rows)
@@ -137,9 +136,16 @@ async def create_job(body: JobCreateIn, request: Request, claims: Dict[str, Any]
     redis = redis_from(request)
     now = utcnow()
 
-    recruiter = await db.users.find_one({"id": claims["sub"]}) or {}
-    comp_domain = recruiter.get("company_domain") or ""
-    comp_id = body.company_id or recruiter.get("company_id") or "comp-evalix"
+    staff = await staff_company(db, claims)
+    recruiter = await db.users.find_one({"id": staff["user_id"]}) or {}
+    comp_domain = staff["company_domain"]
+    comp_id = staff["company_id"]
+    if body.company_id and body.company_id.strip() != comp_id:
+        raise ApiError(
+            403,
+            "Cannot create a job under another company workspace",
+            code="CROSS_TENANT_FORBIDDEN",
+        )
     comp_name = body.company_name or recruiter.get("company_name") or "Evalix AI"
 
     doc = {
@@ -173,7 +179,7 @@ async def create_job(body: JobCreateIn, request: Request, claims: Dict[str, Any]
         "stats:updated",
         await get_stats(db, redis, force=True, user_id=str(claims["sub"]), company_id=comp_id, scope="personal"),
     )
-    await notify_recruiters(db, "Job published", f"{doc['title']} ({doc['dept']}) is open for applications.", tone="olive")
+    await notify_recruiters(db, comp_id, "Job published", f"{doc['title']} ({doc['dept']}) is open for applications.", tone="olive")
     return {
         "job": ser_job,
         "job_id": ser_job.get("id", str(doc.get("_id", doc["slug"]))),
@@ -193,6 +199,7 @@ async def update_job(slug: str, body: JobUpdateIn, request: Request, claims: Dic
     job = await db.jobs.find_one({"slug": slug})
     if not job:
         raise ApiError(404, "Job not found")
+    staff = await assert_job_in_company(db, job, claims)
 
     changes: Dict[str, Any] = {}
     data = body.model_dump(exclude_unset=True)
@@ -203,7 +210,9 @@ async def update_job(slug: str, body: JobUpdateIn, request: Request, claims: Dic
         elif key == "weights":
             changes["weights"] = normalise_weights(value)
         elif key == "company_id" and value:
-            changes["company_id"] = value
+            if str(value).strip() != staff["company_id"]:
+                raise ApiError(403, "Cannot reassign job to another company", code="CROSS_TENANT_FORBIDDEN")
+            changes["company_id"] = staff["company_id"]
         elif key == "company_name" and value:
             changes["company_name"] = value
         elif key == "status":
@@ -228,7 +237,7 @@ async def update_job(slug: str, body: JobUpdateIn, request: Request, claims: Dic
             redis,
             force=True,
             user_id=str(claims["sub"]),
-            company_id=fresh.get("company_id"),
+            company_id=staff["company_id"],
             scope="personal",
         ),
     )
@@ -250,10 +259,11 @@ async def screen_job(slug: str, request: Request, claims: Dict[str, Any] = Depen
     job = await db.jobs.find_one({"slug": slug})
     if not job:
         raise ApiError(404, "Job not found")
+    staff = await assert_job_in_company(db, job, claims)
 
     qdrant = getattr(request.app.state, "qdrant", None)
     results = await screen_service.screen_job(db, qdrant, job, limit=10)
-    await notify_recruiters(db, "Screening finished", f"Ranking generated for {job['title']}.", tone="olive")
+    await notify_recruiters(db, staff["company_id"], "Screening finished", f"Ranking generated for {job['title']}.", tone="olive")
     return results
 
 
@@ -265,5 +275,6 @@ async def get_screened_job(slug: str, request: Request, claims: Dict[str, Any] =
     job = await db.jobs.find_one({"slug": slug})
     if not job:
         raise ApiError(404, "Job not found")
+    await assert_job_in_company(db, job, claims)
     rows = [r async for r in db.screening_results.find({"job_id": slug}, {"_id": 0}).sort("screening_score", -1).limit(50)]
     return {"job_id": slug, "candidates": rows}

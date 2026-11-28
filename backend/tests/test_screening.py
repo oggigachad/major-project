@@ -79,7 +79,10 @@ def test_api_endpoints():
     client = httpx.Client(base_url=BASE_URL, timeout=15.0, headers={"Origin": "http://localhost:3000"})
 
     # 1. Authenticate (ensuring demo recruiter and test job exist)
-    login_resp = client.post("/api/v1/auth/login", json={"email": "demo@evalix.ai", "password": "Demo1234!"})
+    login_resp = client.post(
+        "/api/v1/auth/login",
+        json={"email": "demo@evalix.ai", "password": "Demo1234!", "company_id": "evalix.ai"},
+    )
     if login_resp.status_code != 200:
         from pymongo import MongoClient
         from app.core.config import get_settings
@@ -95,45 +98,62 @@ def test_api_endpoints():
                 "password_hash": hash_password("Demo1234!"),
                 "name": "Demo Recruiter",
                 "role": "RECRUITER",
+                "org_role": "OWNER",
+                "company_membership_status": "APPROVED",
                 "email_verified": True,
                 "initial_login_completed": True,
-                "company_id": "evalix.ai",
+                "company_id": "comp-evalix",
+                "canonical_brand": "evalix",
                 "company_domain": "evalix.ai",
                 "company_name": "EvalixAI",
             }},
             upsert=True
         )
-        if mdb.jobs.count_documents({}) == 0:
-            mdb.jobs.insert_one({
-                "slug": "job-test-01",
-                "id": "job-test-01",
-                "title": "Senior AI Systems Engineer",
-                "dept": "AI Labs",
-                "company_name": "EvalixAI",
-                "company_id": "evalix.ai",
-                "company_domain": "evalix.ai",
-                "description": "Build high-throughput LLM pipelines and vector search systems.",
-                "required_skills": ["Python", "FastAPI", "Docker", "Kubernetes", "Redis"],
-                "preferred_skills": ["Terraform", "Qdrant"],
-                "min_experience_years": 4,
-            })
-        if mdb.candidates.count_documents({}) == 0:
-            mdb.candidates.insert_one({
-                "slug": "cand-test-01",
-                "id": "cand-test-01",
-                "name": "Jordan Smith",
-                "role": "AI Engineer",
-                "email": "jordan.smith@example.com",
-                "job_id": "job-test-01",
-                "stage": "SCREENING",
-                "matched": ["Python", "FastAPI", "Docker"],
-                "missing": ["Kubernetes"],
-                "summary": "AI Engineer with 4 years building scalable services.",
-                "company_id": "evalix.ai",
-                "company_domain": "evalix.ai",
-            })
+        if mdb.jobs.count_documents({"company_id": "comp-evalix"}) == 0:
+            mdb.jobs.update_one(
+                {"slug": "job-test-01"},
+                {"$set": {
+                    "slug": "job-test-01",
+                    "id": "job-test-01",
+                    "title": "Senior AI Systems Engineer",
+                    "dept": "AI Labs",
+                    "company_name": "EvalixAI",
+                    "company_id": "comp-evalix",
+                    "company_domain": "evalix.ai",
+                    "created_by_id": "u-recruiter-demo",
+                    "status": "OPEN",
+                    "description": "Build high-throughput LLM pipelines and vector search systems.",
+                    "required_skills": ["Python", "FastAPI", "Docker", "Kubernetes", "Redis"],
+                    "preferred_skills": ["Terraform", "Qdrant"],
+                    "min_experience_years": 4,
+                }},
+                upsert=True,
+            )
+        if mdb.candidates.count_documents({"company_id": "comp-evalix"}) == 0:
+            mdb.candidates.update_one(
+                {"slug": "cand-test-01"},
+                {"$set": {
+                    "slug": "cand-test-01",
+                    "id": "cand-test-01",
+                    "name": "Jordan Smith",
+                    "role": "AI Engineer",
+                    "email": "jordan.smith@example.com",
+                    "job_id": "job-test-01",
+                    "created_by_id": "u-recruiter-demo",
+                    "stage": "SCREENING",
+                    "matched": ["Python", "FastAPI", "Docker"],
+                    "missing": ["Kubernetes"],
+                    "summary": "AI Engineer with 4 years building scalable services.",
+                    "company_id": "comp-evalix",
+                    "company_domain": "evalix.ai",
+                }},
+                upsert=True,
+            )
         mc.close()
-        login_resp = client.post("/api/v1/auth/login", json={"email": "demo@evalix.ai", "password": "Demo1234!"})
+        login_resp = client.post(
+            "/api/v1/auth/login",
+            json={"email": "demo@evalix.ai", "password": "Demo1234!", "company_id": "comp-evalix"},
+        )
 
     # If login requires OTP (as per security requirement), verify OTP
     if login_resp.json().get("requires_otp"):
@@ -152,19 +172,47 @@ def test_api_endpoints():
     print("  [PASS] Authenticated successfully as recruiter via session cookies.")
 
     # 2. List jobs to get a target slug
-    jobs_resp = client.get("/api/v1/jobs")
+    jobs_resp = client.get("/api/v1/jobs?scope=company")
     assert jobs_resp.status_code == 200
     jobs_list = jobs_resp.json()["jobs"]
-    assert len(jobs_list) > 0
+    if not jobs_list:
+        cj = client.post(
+            "/api/v1/jobs",
+            json={
+                "title": "Senior AI Systems Engineer",
+                "dept": "AI Labs",
+                "location": "Remote",
+                "type": "Full-time",
+                "description": "Build high-throughput LLM pipelines and vector search systems.",
+                "required_skills": ["Python", "FastAPI", "Docker", "Kubernetes", "Redis"],
+                "min_experience_years": 4,
+            },
+        )
+        assert cj.status_code == 201, cj.text
+        jobs_list = [cj.json()["job"]]
     target_job = jobs_list[0]
     job_slug = target_job["id"]
     print(f"  [PASS] Target job: {target_job['title']} (slug={job_slug})")
 
     # 3. List candidates to get a target slug
-    cands_resp = client.get("/api/v1/candidates")
+    cands_resp = client.get("/api/v1/candidates?scope=company")
     assert cands_resp.status_code == 200
     cands_list = cands_resp.json()["candidates"]
-    assert len(cands_list) > 0
+    if not cands_list:
+        cc = client.post(
+            "/api/v1/candidates",
+            json={
+                "name": "Jordan Smith",
+                "email": "jordan.smith@example.com",
+                "role": "AI Engineer",
+                "job_id": job_slug,
+                "matched": ["Python", "FastAPI", "Docker"],
+                "missing": ["Kubernetes"],
+                "summary": "AI Engineer with 4 years building scalable services.",
+            },
+        )
+        assert cc.status_code == 201, cc.text
+        cands_list = [cc.json()["candidate"]]
     target_cand = cands_list[0]
     cand_slug = target_cand["id"]
     print(f"  [PASS] Target candidate: {target_cand['name']} (slug={cand_slug})")
@@ -227,9 +275,11 @@ def test_api_endpoints():
     print(f"  [PASS] GET /api/v1/jobs/{job_slug}/screen: Successfully retrieved deterministic ranking")
 
     # 11. Test POST /api/v1/candidates/upload (Multipart resume upload)
+    import secrets as _secrets
+    uniq_email = f"alex.taylor.{_secrets.token_hex(3)}@example.org"
     sample_pdf = make_dummy_pdf("Alex Taylor - Senior AI Solutions Architect. 6 years experience with Python, LLMs, PyTorch, LangChain, Vector Search, FastAPI, and Kubernetes.")
     files = {"file": ("alex_taylor_resume.pdf", sample_pdf, "application/pdf")}
-    data = {"name": "Alex Taylor", "email": "alex.taylor@example.org", "role": target_job["title"], "job_id": job_slug}
+    data = {"name": "Alex Taylor", "email": uniq_email, "role": target_job["title"], "job_id": job_slug}
     upload_resp = client.post("/api/v1/candidates/upload", files=files, data=data)
     assert upload_resp.status_code == 201, f"Resume upload failed: {upload_resp.text}"
     up_data = upload_resp.json()

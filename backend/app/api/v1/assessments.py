@@ -35,6 +35,11 @@ from app.core.access import (
 )
 from app.core.config import get_settings
 from app.core.guards import ApiError, origin_allowed
+from app.core.tenancy import (
+    assert_candidate_in_company,
+    resolve_candidate_company,
+    staff_company,
+)
 from app.db.minio import EVIDENCE_BUCKET
 from app.services import auth_service, mailer
 from app.services.evalix_code.executor import CHALLENGES, run_test_cases
@@ -320,9 +325,11 @@ async def _lapse_if_needed(db: AsyncIOMotorDatabase, redis: Any, doc: Dict[str, 
                 {"$set": {"status": "EXPIRED", "updated_at": now}},
             )
             doc["status"] = "EXPIRED"
-            await broadcast_ws_event("assessment:updated", _event_payload(doc, cand))
+            cand_comp = (await resolve_candidate_company(db, cand)).get("company_id", "")
+            await broadcast_ws_event("assessment:updated", _event_payload(doc, cand, cand_comp))
             await notify_recruiters(
                 db,
+                cand_comp,
                 "Assessment link expired",
                 f"{cand.get('name')} did not start the assessment before the link expired.",
                 tone="amber",
@@ -338,11 +345,13 @@ async def _lapse_if_needed(db: AsyncIOMotorDatabase, redis: Any, doc: Dict[str, 
     return doc
 
 
-def _event_payload(doc: Dict[str, Any], cand: Dict[str, Any]) -> Dict[str, Any]:
+def _event_payload(doc: Dict[str, Any], cand: Dict[str, Any], company_id: str = "") -> Dict[str, Any]:
+    comp_id = str(company_id or doc.get("company_id") or cand.get("company_id") or "").strip()
     return {
         "assessment_id": doc["assessment_id"],
         "id": cand.get("slug"),
         "candidate_id": cand.get("slug"),
+        "company_id": comp_id,
         "user_id": cand.get("user_id"),
         "email": cand.get("email"),
         "candidate_name": cand.get("name"),
@@ -504,12 +513,17 @@ async def _finalize(
         except Exception as exc:
             log.warning("Auto-interview provisioning after assessment pass failed: %s", exc)
 
+    cand_comp = (await resolve_candidate_company(db, cand)).get("company_id", "")
     ser = await publish_candidate(db, redis, cand["slug"])
-    await broadcast_ws_event("assessment:completed", {**_event_payload(doc, cand), "stage": (ser or {}).get("stage")})
+    await broadcast_ws_event(
+        "assessment:completed",
+        {**_event_payload(doc, cand, cand_comp), "stage": (ser or {}).get("stage")},
+    )
 
     if invalidated:
         await notify_recruiters(
             db,
+            cand_comp,
             "Assessment terminated",
             f"{cand.get('name')}'s attempt was ended by the proctoring limit. Review the evidence before deciding.",
             tone="crimson",
@@ -525,6 +539,7 @@ async def _finalize(
     if not invalidated:
         await notify_recruiters(
             db,
+            cand_comp,
             "Assessment submitted",
             f"{cand.get('name')} scored {update['total_score']}% ({outcome.lower()}).",
             tone="olive" if outcome == "PASSED" else "amber",
@@ -569,10 +584,12 @@ async def ensure_candidate_assessment(
         "tab_switch_auto_submit": bool(cfg["tab_switch_auto_submit"]),
         "max_violations": int(cfg["max_violations"]),
     }
+    cand_comp = str(cand.get("company_id") or (job or {}).get("company_id") or "").strip()
     assessment_id = f"asm-{secrets.token_hex(8)}"
     doc = {
         "assessment_id": assessment_id,
         "candidate_id": cand["slug"],
+        "company_id": cand_comp,
         "candidate_name": cand.get("name"),
         "invited_email": str(cand["email"]).lower(),
         "role": cand.get("role"),
@@ -601,7 +618,7 @@ async def ensure_candidate_assessment(
     await broadcast_ws_event(
         "assessment:assigned",
         {
-            **_event_payload(doc, cand),
+            **_event_payload(doc, cand, cand_comp),
             "challenge_title": challenge["title"],
             "format": snapshot["format"],
             "time_limit_minutes": snapshot["time_limit_minutes"],
@@ -617,6 +634,7 @@ async def ensure_candidate_assessment(
 async def get_assessment_config(request: Request, claims: Dict[str, Any] = Depends(get_payload)):
     require_recruiter(claims)
     db = db_from(request)
+    await staff_company(db, claims)
     cfg = await _get_config(db, claims)
     bank = {
         "mcq": await db.question_bank.count_documents({"type": "mcq", "active": {"$ne": False}}),
@@ -644,6 +662,7 @@ async def update_assessment_config(
     if body.challenge_id and body.challenge_id not in CHALLENGES:
         raise ApiError(422, "Unknown coding challenge")
     db = db_from(request)
+    staff = await staff_company(db, claims)
     doc = {
         "format": body.format,
         "question_count": body.question_count,
@@ -660,12 +679,16 @@ async def update_assessment_config(
         "max_violations": body.max_violations
         if body.max_violations is not None
         else settings.assessment_default_max_violations,
+        "company_id": staff["company_id"],
         "updated_at": utcnow(),
     }
     await db.assessment_configs.update_one(
         {"config_key": _owner_key(claims)}, {"$set": {"config_key": _owner_key(claims), **doc}}, upsert=True
     )
-    await broadcast_ws_event("assessment:config_updated", {"owner": claims["sub"], "format": body.format})
+    await broadcast_ws_event(
+        "assessment:config_updated",
+        {"owner": claims["sub"], "company_id": staff["company_id"], "format": body.format},
+    )
     return {"status": "ok", "config": await _get_config(db, claims), "effective_time_limit_minutes": _time_limit(doc)}
 
 
@@ -675,7 +698,14 @@ async def update_assessment_config(
 async def list_question_bank(request: Request, claims: Dict[str, Any] = Depends(get_payload)):
     require_recruiter(claims)
     db = db_from(request)
-    rows = [r async for r in db.question_bank.find({}, {"_id": 0}).sort("qid", 1)]
+    staff = await staff_company(db, claims)
+    rows = [
+        r
+        async for r in db.question_bank.find(
+            {"$or": [{"company_id": {"$in": [None, ""]}}, {"company_id": staff["company_id"]}]},
+            {"_id": 0},
+        ).sort("qid", 1)
+    ]
     return {"questions": rows, "total": len(rows)}
 
 
@@ -684,6 +714,8 @@ async def add_question(body: QuestionIn, request: Request, claims: Dict[str, Any
     require_recruiter(claims)
     if not origin_allowed(request):
         raise ApiError(403, "Cross-origin request rejected")
+    db = db_from(request)
+    staff = await staff_company(db, claims)
     doc: Dict[str, Any] = {
         "qid": new_question_id(body.type),
         "type": body.type,
@@ -692,6 +724,7 @@ async def add_question(body: QuestionIn, request: Request, claims: Dict[str, Any
         "active": True,
         "source": "recruiter",
         "created_by": claims["sub"],
+        "company_id": staff["company_id"],
     }
     if body.type == "mcq":
         options = [o.strip() for o in (body.options or []) if o and o.strip()]
@@ -703,7 +736,6 @@ async def add_question(body: QuestionIn, request: Request, claims: Dict[str, Any
         doc["correct_answer"] = body.correct_answer
     else:
         doc["title"] = (body.title or body.category).strip()
-    db = db_from(request)
     await db.question_bank.insert_one(doc)
     doc.pop("_id", None)
     return {"question": doc}
@@ -715,7 +747,11 @@ async def retire_question(qid: str, request: Request, claims: Dict[str, Any] = D
     if not origin_allowed(request):
         raise ApiError(403, "Cross-origin request rejected")
     db = db_from(request)
-    res = await db.question_bank.update_one({"qid": qid}, {"$set": {"active": False}})
+    staff = await staff_company(db, claims)
+    res = await db.question_bank.update_one(
+        {"qid": qid, "$or": [{"company_id": staff["company_id"]}, {"created_by": staff["user_id"]}]},
+        {"$set": {"active": False}},
+    )
     if res.matched_count == 0:
         raise ApiError(404, "Question not found")
     return {"status": "ok"}
@@ -732,44 +768,46 @@ async def list_assessments(
 ):
     require_recruiter(claims)
     db = db_from(request)
+    staff = await staff_company(db, claims)
+    user_id = staff["user_id"]
+    comp_id = staff["company_id"]
+    comp_domain = staff["company_domain"]
+
     query: Dict[str, Any] = {}
     if status and status.lower() != "all":
         query["status"] = status.upper()
 
-    user_id = str(claims.get("sub") or "")
-    recruiter = await db.users.find_one({"id": user_id}) or {}
-    comp_id = recruiter.get("company_id") or claims.get("company_id")
-    comp_domain = recruiter.get("company_domain")
-
     if str(scope).lower() == "company":
-        if comp_id or comp_domain:
-            comp_or = []
-            if comp_id:
-                comp_or.append({"company_id": comp_id})
-            if comp_domain:
-                comp_or.append({"company_domain": comp_domain})
-            company_job_slugs = [
-                j["slug"] async for j in db.jobs.find({"$or": comp_or}, {"slug": 1})
-            ]
-            if company_job_slugs:
-                comp_or.append({"job_id": {"$in": company_job_slugs}})
-            company_cand_slugs = [
-                c["slug"] async for c in db.candidates.find({"$or": comp_or}, {"slug": 1})
-            ]
-            query["candidate_id"] = {"$in": company_cand_slugs}
-    else:
-        # Personal scope: only assessments created by this recruiter or for their personal candidates
-        personal_job_slugs = [
-            j["slug"] async for j in db.jobs.find({"created_by_id": user_id}, {"slug": 1})
+        comp_or: list = [{"company_id": comp_id}]
+        if comp_domain:
+            comp_or.append({"company_domain": comp_domain})
+        company_job_slugs = [
+            j["slug"] async for j in db.jobs.find({"$or": comp_or}, {"slug": 1})
         ]
-        cand_or: list = [{"created_by_id": user_id}, {"created_by": user_id}]
+        if company_job_slugs:
+            comp_or.append({"job_id": {"$in": company_job_slugs}})
+        company_cand_slugs = [
+            c["slug"] async for c in db.candidates.find({"$or": comp_or}, {"slug": 1})
+        ]
+        query["candidate_id"] = {"$in": company_cand_slugs}
+    else:
+        # Personal scope: only assessments created by this recruiter or for their personal candidates within their company
+        personal_job_slugs = [
+            j["slug"] async for j in db.jobs.find({"created_by_id": user_id, "company_id": comp_id}, {"slug": 1})
+        ]
+        cand_or: list = [
+            {"created_by_id": user_id, "company_id": comp_id},
+            {"created_by": user_id, "company_id": comp_id},
+        ]
         if personal_job_slugs:
             cand_or.append({"job_id": {"$in": personal_job_slugs}})
         personal_cand_slugs = [
             c["slug"] async for c in db.candidates.find({"$or": cand_or}, {"slug": 1})
         ]
         query["$or"] = [
-            {"created_by": user_id},
+            {"created_by": user_id, "candidate_id": {"$in": personal_cand_slugs}}
+            if personal_cand_slugs
+            else {"created_by": user_id, "company_id": comp_id},
             {"candidate_id": {"$in": personal_cand_slugs}},
         ]
 
@@ -800,6 +838,7 @@ async def issue_link(body: LinkIn, request: Request, claims: Dict[str, Any] = De
     cand = await find_candidate(db, body.candidate_id)
     if not cand:
         raise ApiError(404, "Candidate not found")
+    staff = await assert_candidate_in_company(db, cand, claims)
     if str(cand.get("stage") or "").upper() == "REJECTED":
         raise ApiError(409, "This candidate was rejected. Restore them before issuing an assessment.")
     if not cand.get("email"):
@@ -845,6 +884,7 @@ async def issue_link(body: LinkIn, request: Request, claims: Dict[str, Any] = De
     doc = {
         "assessment_id": assessment_id,
         "candidate_id": cand["slug"],
+        "company_id": staff["company_id"],
         "candidate_name": cand.get("name"),
         "invited_email": str(cand["email"]).lower(),
         "role": cand.get("role"),
@@ -894,6 +934,7 @@ async def issue_link(body: LinkIn, request: Request, claims: Dict[str, Any] = De
             "assessment_id": assessment_id,
             "id": cand["slug"],
             "candidate_id": cand["slug"],
+            "company_id": staff["company_id"],
             "email": cand.get("email"),
             "path": path,
             "stage": (ser or {}).get("stage"),
@@ -993,10 +1034,14 @@ async def start_assessment_by_spec(
             except Exception:
                 pass
     if not cand and is_candidate(claims):
-        cand = await find_candidate(db, claims)
+        cand = await db.candidates.find_one(
+            {"$or": [{"user_id": claims.get("sub")}, {"email": str(claims.get("email") or "").lower()}]},
+            sort=[("updated_at", -1)],
+        )
 
     if not cand:
         raise ApiError(404, "Candidate record not found")
+    await authorize_candidate_owner(db, cand, claims, "Assessment")
 
     query: Dict[str, Any] = {"candidate_id": cand["slug"]}
     if body.job_id:
@@ -1121,9 +1166,10 @@ async def start_assessment(assessment_id: str, request: Request, claims: Dict[st
     )
     fresh = _normalise(await db.assessments.find_one({"assessment_id": assessment_id}))
     if started.modified_count:
-        await broadcast_ws_event("assessment:started", _event_payload(fresh, cand))
+        cand_comp = (await resolve_candidate_company(db, cand)).get("company_id", "")
+        await broadcast_ws_event("assessment:started", _event_payload(fresh, cand, cand_comp))
         await notify_recruiters(
-            db, "Assessment started", f"{cand.get('name')} began the assessment.", tone="ink",
+            db, cand_comp, "Assessment started", f"{cand.get('name')} began the assessment.", tone="ink",
             action={"label": "Monitor", "tab": "assessments"},
         )
     return {"assessment": _candidate_view(fresh, include_questions=True)}
@@ -1302,10 +1348,15 @@ async def receive_proctor_event(
         zero_tolerance_tab=bool(cfg.get("tab_switch_auto_submit")),
     )
     if res.get("recorded"):
+        cand_comp = (await resolve_candidate_company(db, cand)).get("company_id", "")
         await broadcast_ws_event(
             "proctor:alert",
             {
                 "assessment_id": assessment_id,
+                "candidate_id": cand.get("slug"),
+                "user_id": cand.get("user_id"),
+                "email": cand.get("email"),
+                "company_id": cand_comp,
                 "candidate_name": cand.get("name"),
                 "violation": {k: v for k, v in res["violation"].items() if k != "evidence_url"},
                 "strikes": res["strikes"],

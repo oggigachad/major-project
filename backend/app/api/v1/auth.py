@@ -617,6 +617,7 @@ async def register_recruiter(body: RecruiterRegisterIn, request: Request):
             from app.services.pipeline import notify_recruiters
             await notify_recruiters(
                 db,
+                company_id,
                 "New Recruiter Join Request",
                 f"{body.name.strip()} ({norm_email}) requested to join {comp_name} ({company_id}). Approve in Team & Approvals.",
                 tone="amber",
