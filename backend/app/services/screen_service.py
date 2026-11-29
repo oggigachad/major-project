@@ -281,16 +281,31 @@ async def screen_single_candidate(
     now_iso = now.isoformat()
 
     resume_url = candidate.get("resume_url")
-    cand_text = raw_resume_text
+    cand_text = raw_resume_text or candidate.get("resume_text")
     cand_bytes = None
     filename = "resume.pdf"
 
     if not cand_text and resume_url:
         cand_text, cand_bytes, filename = await resolve_resume_content(resume_url, candidate, minio_client)
 
+    # Check if this candidate already had a completed screening (e.g. uploaded via /candidates/upload)
+    if not cand_text and (
+        candidate.get("parsed_profile")
+        or (candidate.get("resume_score") or 0) > 0
+        or (candidate.get("match") or 0) > 0
+        or candidate.get("source") == "Resume upload"
+    ):
+        cand_text = candidate_text(candidate)
+
     # If NO resume was submitted and no text was provided:
-    # Do NOT invent an artificial score! Keep score at 0 with status awaiting_resume.
+    # Never overwrite an existing non-zero screening score (fixes D1).
     if not cand_text and not resume_url:
+        existing_scr = await db.screening_results.find_one(
+            {"candidate_id": candidate["slug"], "job_id": job["slug"], "status": "completed"}
+        )
+        if existing_scr and (existing_scr.get("overall_score") or 0) > 0:
+            existing_scr.pop("_id", None)
+            return existing_scr
         record = {
             "screening_id": f"scr-{uuid.uuid4().hex[:8]}",
             "candidate_id": candidate["slug"],
@@ -303,6 +318,7 @@ async def screen_single_candidate(
             "education_score": 0,
             "semantic_score": 0,
             "matched_skills": [],
+            "unverified_skills": [],
             "missing_skills": job.get("required_skills") or [],
             "qualification_gaps": ["No resume file attached. Candidate resume submission pending."],
             "recommendation": "awaiting_resume",
@@ -514,6 +530,7 @@ async def screen_single_candidate(
         "education_score": matching["education_score"],
         "semantic_score": matching["semantic_score"],
         "matched_skills": matching["matched_skills"],
+        "unverified_skills": matching.get("unverified_skills", []),
         "missing_skills": matching["missing_skills"],
         "qualification_gaps": matching["qualification_gaps"],
         "recommendation": llm_eval["recommendation"],
@@ -538,27 +555,49 @@ async def screen_single_candidate(
         upsert=True,
     )
 
-    # Determine stage progression: if strong match or good match and stage was SCREENING, keep/advance
-    new_stage = candidate.get("stage") or "SCREENING"
+    # Determine stage progression using job.cutoffs.resume when configured (FR-6.3)
+    new_stage = str(candidate.get("stage") or "SCREENING").upper()
     if new_stage == "REJECTED" and record["overall_score"] >= 60:
         new_stage = "SCREENING"
+    job_cutoffs = job.get("cutoffs") or {}
+    resume_cutoff = job_cutoffs.get("resume")
+    if resume_cutoff is not None and new_stage == "SCREENING":
+        try:
+            rc_val = int(resume_cutoff)
+            if overall_score >= rc_val:
+                new_stage = "ASSESSMENT"
+                await db.score_audit.insert_one({
+                    "candidate_id": candidate["slug"],
+                    "kind": "auto_stage_move",
+                    "from_stage": "SCREENING",
+                    "to_stage": "ASSESSMENT",
+                    "score": overall_score,
+                    "cutoff": rc_val,
+                    "at": now,
+                })
+        except Exception:
+            pass
 
     # Update candidate document match & summary
+    cand_updates: Dict[str, Any] = {
+        "stage": new_stage,
+        "match": overall_score,
+        "resume_score": screening_score,
+        "matched": matching["matched_skills"],
+        "unverified_skills": matching.get("unverified_skills", []),
+        "missing": matching["missing_skills"],
+        "parsed_profile": cand_profile,
+        "summary": llm_eval["reasoning"],
+        "keyword_stuffing": stuffing_info,
+        "rag_metrics": rag_metrics,
+        "updated_at": now,
+    }
+    if cand_text and not candidate.get("resume_text"):
+        cand_updates["resume_text"] = cand_text[:100_000]
+
     await db.candidates.update_one(
         {"slug": candidate["slug"]},
-        {
-            "$set": {
-                "stage": new_stage,
-                "match": overall_score,
-                "resume_score": screening_score,
-                "matched": matching["matched_skills"],
-                "missing": matching["missing_skills"],
-                "summary": llm_eval["reasoning"],
-                "keyword_stuffing": stuffing_info,
-                "rag_metrics": rag_metrics,
-                "updated_at": now,
-            }
-        },
+        {"$set": cand_updates},
     )
 
     return record

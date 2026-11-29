@@ -63,7 +63,7 @@ export function McpSection() {
                   <p className="text-[14px] font-semibold text-[#f4f2ea]">
                     EvalixAI connector
                   </p>
-                  <p className="text-[12px] text-[#8a8578]">
+                  <p className="text-[12px] text-[#6b665b]">
                     Connected · 4 apps
                   </p>
                 </div>
@@ -91,7 +91,7 @@ export function McpSection() {
                         <p className="text-[13.5px] font-medium text-[#f4f2ea]">
                           {app.name}
                         </p>
-                        <p className="text-[12px] text-[#8a8578]">{app.desc}</p>
+                        <p className="text-[12px] text-[#6b665b]">{app.desc}</p>
                       </div>
                     </div>
                     <Sparkles className="size-4 text-[#6f7c3d]" />

@@ -466,7 +466,7 @@ function PasswordStrength({ value }: { value: string }) {
     /\d/.test(value) && /[^A-Za-z0-9]/.test(value),
   ].filter(Boolean).length;
 
-  const colors = ["#8a8578", "#c0563f", "#d9a55c", "#8a9a4a", "#6f7c3d"];
+  const colors = ["#6b665b", "#c0563f", "#d9a55c", "#8a9a4a", "#6f7c3d"];
   const labels = ["", "Weak", "Fair", "Good", "Strong"];
 
   return (
@@ -901,6 +901,8 @@ export function LoginForm({ role, onRoleChange, onToggle, onSuccess, onNotice, i
   const [errors, setErrors] = useState<FieldErrors>({});
   const [busy, setBusy] = useState(false);
   const [verifyEmail, setVerifyEmail] = useState<string | null>(null);
+  const [totpRequired, setTotpRequired] = useState(false);
+  const [totpCode, setTotpCode] = useState("");
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
   const [pendingApprovalMsg, setPendingApprovalMsg] = useState<string | null>(null);
   const [resendingLink, setResendingLink] = useState(false);
@@ -968,6 +970,7 @@ export function LoginForm({ role, onRoleChange, onToggle, onSuccess, onNotice, i
           role: role,
           company_id: role === "RECRUITER" ? companyIdInput.trim() : undefined,
           remember,
+          totp: totpRequired && totpCode.trim() ? totpCode.trim() : undefined,
         }),
       });
 
@@ -992,6 +995,12 @@ export function LoginForm({ role, onRoleChange, onToggle, onSuccess, onNotice, i
       // 2. Sign-in OTP required: Step 2 of sign-in (only for subsequent logins!)
       if (data.status === "otp_required" || data.requires_otp) {
         setVerifyEmail(data.email || trimmed);
+        return;
+      }
+
+      // 2b. TOTP Authenticator code required (FR-7.4)
+      if (data.status === "totp_required" || data.requires_totp) {
+        setTotpRequired(true);
         return;
       }
 
@@ -1197,9 +1206,41 @@ export function LoginForm({ role, onRoleChange, onToggle, onSuccess, onNotice, i
         </motion.div>
 
         <motion.div variants={ITEM} className="pt-2">
+          {totpRequired && (
+            <div className="mb-3 rounded-xl border border-[#dde0b8] bg-[#f7f8ee] p-3">
+              <label htmlFor="login-totp" className="block text-[12px] font-semibold text-[#454e1e]">
+                Authenticator App Code (6-digit TOTP)
+              </label>
+              <input
+                id="login-totp"
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                value={totpCode}
+                onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                placeholder="123456"
+                className="mt-1.5 w-full rounded-lg border border-[#c6cb98] bg-white px-3 py-2 text-center font-mono text-[18px] font-bold tracking-[6px] text-[#1d1b15]"
+              />
+            </div>
+          )}
           <SubmitButton busy={busy} busyLabel="Signing in…">
-            Sign in as {role === "RECRUITER" ? "Recruiter" : "Candidate"}
+            {totpRequired ? "Verify MFA & Sign in" : `Sign in as ${role === "RECRUITER" ? "Recruiter" : "Candidate"}`}
           </SubmitButton>
+        </motion.div>
+
+        <motion.div variants={ITEM} className="grid grid-cols-2 gap-2 pt-2">
+          <a
+            href={`/api/v1/auth/oauth/google?role=${role}`}
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-[#e5e2d2] bg-white px-3 text-[12.5px] font-medium text-[#1d1b15] transition-colors hover:bg-[#f4f2ea]"
+          >
+            Continue with Google
+          </a>
+          <a
+            href={`/api/v1/auth/oauth/linkedin?role=${role}`}
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-full border border-[#e5e2d2] bg-white px-3 text-[12.5px] font-medium text-[#1d1b15] transition-colors hover:bg-[#f4f2ea]"
+          >
+            Continue with LinkedIn
+          </a>
         </motion.div>
 
         <motion.p variants={ITEM} className="pt-2 text-center text-[13px] text-[#55524a]">
@@ -1310,9 +1351,15 @@ export function SignupForm({ role, onRoleChange, onToggle, onSuccess, onNotice }
     if (!phoneCheck.valid) {
       errs.phone = phoneCheck.error || "Enter a valid phone number";
     }
-    if (password.length < 8) errs.password = "Password must be at least 8 characters";
-    else if (!/[A-Za-z]/.test(password) || !/\d/.test(password))
-      errs.password = "Password must include a letter and a number";
+    const pwCategories = [
+      /[a-z]/.test(password),
+      /[A-Z]/.test(password),
+      /\d/.test(password),
+      /[^A-Za-z0-9]/.test(password),
+    ].filter(Boolean).length;
+    if (password.length < 10) errs.password = "Password must be at least 10 characters";
+    else if (pwCategories < 3)
+      errs.password = "Password must include at least 3 of: lowercase letter, uppercase letter, number, symbol";
     if (password !== confirmPassword) errs.confirmPassword = "Passwords do not match";
 
     // Validate Candidate specific

@@ -224,9 +224,9 @@ export function Interviews() {
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e5e2d2] bg-[#fffdf7] p-3 shadow-sm">
         <label className="flex flex-1 items-center gap-2 sm:max-w-xs">
-          <Search className="size-4 text-[#8a8578]" aria-hidden />
+          <Search className="size-4 text-[#6b665b]" aria-hidden />
           <span className="sr-only">Search interviews</span>
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search candidate, role or ID" className="w-full bg-transparent text-[13.5px] placeholder:text-[#8a8578] focus:outline-none" />
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search candidate, role or ID" className="w-full bg-transparent text-[13.5px] placeholder:text-[#6b665b] focus:outline-none" />
         </label>
         <div className="flex items-center gap-1 overflow-x-auto" role="tablist" aria-label="Filter by status">
           {(["ALL", "READY", "IN_PROGRESS", "COMPLETED", "EXPIRED"] as const).map((f) => (
@@ -240,7 +240,7 @@ export function Interviews() {
       <div className="overflow-hidden rounded-2xl border border-[#e5e2d2] bg-[#fffdf7] shadow-sm">
         {filtered.length === 0 ? (
           <div className="grid place-items-center py-16 text-center">
-            <Video className="size-8 text-[#8a8578]" aria-hidden />
+            <Video className="size-8 text-[#6b665b]" aria-hidden />
             <h3 className="mt-4 font-serif-display text-[20px]">{sessions.length === 0 ? "No interviews issued yet" : "Nothing matches this filter"}</h3>
             <p className="mt-1 max-w-sm text-[13.5px] text-[#716d63]">Open a candidate who has reached the interview stage and choose Create interview link.</p>
             <Link href="/dashboard/candidates" className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#6f7c3d] px-5 py-2.5 text-[13.5px] font-semibold text-[#f4f2ea] hover:bg-[#5a662f]">
@@ -251,7 +251,7 @@ export function Interviews() {
           <div className="overflow-x-auto">
             <table className="w-full min-w-[700px] text-left text-[13.5px]">
               <thead>
-                <tr className="border-b border-[#e5e2d2] bg-[#faf8ef] text-[11px] uppercase tracking-[0.08em] text-[#8a8578]">
+                <tr className="border-b border-[#e5e2d2] bg-[#faf8ef] text-[11px] uppercase tracking-[0.08em] text-[#6b665b]">
                   <th className="px-5 py-3 font-semibold">Candidate</th>
                   <th className="px-4 py-3 font-semibold">Role</th>
                   <th className="px-4 py-3 font-semibold">Status</th>
@@ -269,7 +269,7 @@ export function Interviews() {
                     <tr key={s.session_id} className="hover:bg-[#faf8ef]/70">
                       <td className="px-5 py-4">
                         <span className="block font-semibold">{s.candidate_name ?? "Candidate"}</span>
-                        <span className="block font-mono text-[11.5px] text-[#8a8578]">{s.session_id}</span>
+                        <span className="block font-mono text-[11.5px] text-[#6b665b]">{s.session_id}</span>
                       </td>
                       <td className="px-4 py-4 text-[#55524a]">
                         <div>{s.role_title}</div>
@@ -277,7 +277,7 @@ export function Interviews() {
                           <span className="rounded bg-[#eef3db] px-1.5 py-0.5 uppercase">
                             {(s.round_type || s.config?.round_type) === "hr" ? "HR Round" : "Technical"}
                           </span>
-                          <span className="text-[#8a8578]">
+                          <span className="text-[#6b665b]">
                             · {(s.interviewer_mode || s.config?.interviewer_mode) === "human_peerjs"
                               ? "1-on-1 WebRTC (PeerJS)"
                               : (s.interviewer_mode || s.config?.interviewer_mode) === "human_jitsi"
@@ -291,7 +291,7 @@ export function Interviews() {
                           <Icon className="size-3.5" /> {info.label}
                         </span>
                         {s.status === "IN_PROGRESS" && s.total_questions ? (
-                          <span className="ml-2 text-[11.5px] text-[#8a8578]">
+                          <span className="ml-2 text-[11.5px] text-[#6b665b]">
                             question {Math.min((s.current_question_index ?? 0) + 1, s.total_questions)} of {s.total_questions}
                           </span>
                         ) : null}
@@ -302,11 +302,11 @@ export function Interviews() {
                             <ScoreRing value={ev.score} size={34} stroke={3} />
                             <div>
                               <span className="block text-[12.5px] font-semibold">{ev.recommendation}</span>
-                              <span className="block text-[11px] text-[#8a8578]">{ev.score} of 100</span>
+                              <span className="block text-[11px] text-[#6b665b]">{ev.score} of 100</span>
                             </div>
                           </div>
                         ) : (
-                          <span className="text-[12px] text-[#8a8578]">{s.status === "COMPLETED" ? "Scoring" : "Not finished"}</span>
+                          <span className="text-[12px] text-[#6b665b]">{s.status === "COMPLETED" ? "Scoring" : "Not finished"}</span>
                         )}
                       </td>
                       <td className="px-5 py-4">
@@ -364,7 +364,7 @@ export function Interviews() {
                     Choose AI Interviewer, 1-on-1 Live WebRTC (PeerJS), or Multi-Participant Panel (Jitsi Meet).
                   </p>
                 </div>
-                <button type="button" onClick={() => setHrModalOpen(false)} className="grid size-8 place-items-center rounded-lg text-[#8a8578] hover:bg-[#eeece1]">
+                <button type="button" onClick={() => setHrModalOpen(false)} className="grid size-8 place-items-center rounded-lg text-[#6b665b] hover:bg-[#eeece1]">
                   <X className="size-4" />
                 </button>
               </div>
@@ -461,7 +461,7 @@ function Kpi({ label, value, note, icon: Icon }: { label: string; value: string;
         </span>
       </div>
       <div className="mt-3 text-[32px] font-bold tracking-tight">{value}</div>
-      <p className="mt-1 text-[12px] text-[#8a8578]">{note}</p>
+      <p className="mt-1 text-[12px] text-[#6b665b]">{note}</p>
     </div>
   );
 }
@@ -491,9 +491,9 @@ function Scorecard({ s, onClose, onRetake }: { s: Session; onClose: () => void; 
             <h3 className="font-serif-display text-[22px]">
               {s.candidate_name} - {s.role_title}
             </h3>
-            <p className="text-[12.5px] text-[#8a8578]">{s.config?.share_feedback ? "Feedback is shared with the candidate" : "Feedback is not shared with the candidate"}</p>
+            <p className="text-[12.5px] text-[#6b665b]">{s.config?.share_feedback ? "Feedback is shared with the candidate" : "Feedback is not shared with the candidate"}</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="grid size-8 place-items-center rounded-lg text-[#8a8578] hover:bg-[#eeece1]">
+          <button type="button" onClick={onClose} aria-label="Close" className="grid size-8 place-items-center rounded-lg text-[#6b665b] hover:bg-[#eeece1]">
             <X className="size-4" />
           </button>
         </div>
@@ -609,7 +609,7 @@ function Scorecard({ s, onClose, onRetake }: { s: Session; onClose: () => void; 
                       <div>
                         <span className="font-bold capitalize text-[#932724]">{v.type.replace(/_/g, " ")}</span>
                         <span className="ml-2 text-[#55524a]">{v.detail}</span>
-                        <div className="text-[11px] text-[#8a8578]">{new Date(v.timestamp).toLocaleTimeString()}</div>
+                        <div className="text-[11px] text-[#6b665b]">{new Date(v.timestamp).toLocaleTimeString()}</div>
                       </div>
                     </div>
                     {v.evidence_url && (
@@ -627,7 +627,7 @@ function Scorecard({ s, onClose, onRetake }: { s: Session; onClose: () => void; 
           {(s.transcript?.length ?? 0) > 0 && (
             <div className="border-t border-[#e5e2d2] pt-4">
               <h4 className="text-[13.5px] font-semibold">Transcript</h4>
-              <p className="text-[11.5px] text-[#8a8578]">Contact details are removed before the transcript is stored.</p>
+              <p className="text-[11.5px] text-[#6b665b]">Contact details are removed before the transcript is stored.</p>
               <div className="mt-2 flex max-h-64 flex-col gap-2 overflow-y-auto rounded-xl bg-[#faf8ef] p-3 text-[12.5px]">
                 {s.transcript!.map((t) => (
                   <div key={t.id}>

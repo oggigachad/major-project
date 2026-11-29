@@ -143,6 +143,24 @@ def extract_canonical_brand(raw_str: Optional[str]) -> str:
     return brand
 
 
+def _should_expose_otp() -> bool:
+    """Only expose OTP/verification token in responses when explicitly enabled in development."""
+    cfg = get_settings()
+    return bool(cfg.expose_dev_otp and cfg.environment.lower() == "development")
+
+
+def as_utc_dt(value: Any) -> Optional[datetime]:
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    if isinstance(value, str):
+        try:
+            dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+        except Exception:
+            return None
+    return None
+
+
 def canonicalize_company_identity(
     company_name: Optional[str],
     website: Optional[str] = None,
@@ -150,11 +168,11 @@ def canonicalize_company_identity(
     raw_company_id: Optional[str] = None,
 ) -> Dict[str, str]:
     """Produce canonical company identity so 'google', 'google.com', 'GOOGLE', 'Google'
-    all resolve to the exact same company_id ('comp-google')."""
+    all resolve to the exact same company_id ('comp-google').
+    Company domain is always derived from the verified corporate email domain, never free-text website."""
     brand = (
         extract_canonical_brand(raw_company_id)
         or extract_canonical_brand(company_name)
-        or extract_canonical_brand(website)
     )
     if not brand and email and "@" in email:
         dom = email.strip().lower().split("@")[-1]
@@ -164,7 +182,7 @@ def canonicalize_company_identity(
         brand = "evalix"
 
     comp_id = f"comp-{brand}"
-    comp_domain = extract_company_domain(website, email) or f"{brand}.com"
+    comp_domain = extract_company_domain(None, email) or f"{brand}.com"
 
     # Format clean display name if user typed a domain or all-caps/all-lowercase
     raw_name = (company_name or brand).strip()
@@ -206,14 +224,9 @@ def validate_corporate_recruiter_email(
 
     email_brand = extract_canonical_brand(domain)
     comp_brand = extract_canonical_brand(company_name) if company_name else ""
-    web_brand = extract_canonical_brand(website) if website else ""
 
     if comp_brand and len(comp_brand) >= 2:
-        if (
-            comp_brand not in email_brand
-            and email_brand not in comp_brand
-            and (not web_brand or (web_brand not in email_brand and email_brand not in web_brand))
-        ):
+        if comp_brand not in email_brand and email_brand not in comp_brand:
             raise ApiError(
                 400,
                 f"Your work email domain (@{domain}) must match your company name '{company_name}' "
@@ -223,7 +236,12 @@ def validate_corporate_recruiter_email(
 
 
 def extract_company_domain(website: Optional[str], email: Optional[str]) -> Optional[str]:
-    """Extract canonical website domain for multi-tenant company attribution."""
+    """Derive canonical company domain from the verified corporate email domain (never untrusted website text)."""
+    if email and "@" in email:
+        domain = email.strip().lower().split("@")[-1]
+        if domain not in FREE_EMAIL_DOMAINS and "." in domain:
+            return domain
+
     if website and website.strip():
         raw = website.strip().lower()
         raw = re.sub(r"^https?://", "", raw)
@@ -232,11 +250,6 @@ def extract_company_domain(website: Optional[str], email: Optional[str]) -> Opti
             raw = raw[4:]
         if "." in raw and len(raw) > 3:
             return raw
-
-    if email and "@" in email:
-        domain = email.strip().lower().split("@")[-1]
-        if domain not in FREE_EMAIL_DOMAINS and "." in domain:
-            return domain
 
     return None
 
@@ -313,15 +326,19 @@ async def register(body: RegisterIn, request: Request):
         raise ApiError(409, "An account with this email already exists")
 
     now = datetime.now(timezone.utc)
-    role_str = (body.role or "RECRUITER").upper()
-    if role_str not in ("RECRUITER", "CANDIDATE", "STUDENT", "REVIEWER"):
-        role_str = "RECRUITER"
+    role_str = (body.role or "CANDIDATE").strip().upper()
+    if role_str not in ("CANDIDATE", "STUDENT"):
+        raise ApiError(
+            422,
+            "Recruiter and staff accounts must register with a company workspace via /api/v1/auth/register/recruiter.",
+            code="RECRUITER_REGISTER_REQUIRED",
+        )
     user = {
         "id": uuid.uuid4().hex,
         "email": norm_email,
         "name": body.name,
         "password_hash": hash_password(body.password),
-        "role": "CANDIDATE" if role_str == "STUDENT" else role_str,
+        "role": "CANDIDATE",
         "email_verified": False,
         "initial_login_completed": False,
         "failed_login_attempts": 0,
@@ -331,27 +348,26 @@ async def register(body: RegisterIn, request: Request):
         "updated_at": now,
     }
     await db.users.insert_one(user)
-    if role_str in ("CANDIDATE", "STUDENT"):
-        await db.candidates.update_one(
-            {"email": norm_email},
-            {
-                "$setOnInsert": {
-                    "slug": uuid.uuid4().hex[:8],
-                    "name": body.name,
-                    "email": norm_email,
-                    "stage": "SCREENING",
-                    "email_verified": False,
-                    "created_at": now,
-                }
-            },
-            upsert=True,
-        )
+    await db.candidates.update_one(
+        {"email": norm_email},
+        {
+            "$setOnInsert": {
+                "slug": uuid.uuid4().hex[:8],
+                "name": body.name,
+                "email": norm_email,
+                "stage": "SCREENING",
+                "email_verified": False,
+                "created_at": now,
+            }
+        },
+        upsert=True,
+    )
     await auth_service.log_activity(db, user["id"], "register", f"Account created for {norm_email} as {user['role']}", ip)
 
     verif = await _issue_and_send_verification(
         db, norm_email, user["name"], user_id=user["id"], is_signup=True
     )
-
+    expose = _should_expose_otp()
     resp = Resp(
         {
             "user_id": user["id"],
@@ -359,8 +375,8 @@ async def register(body: RegisterIn, request: Request):
             "requires_link_verification": True,
             "email": norm_email,
             "message": "Verification link sent to your email. Please check your inbox and click the verification link to confirm your account.",
-            "otp": verif["otp"] if not settings.is_production else None,
-            "token": verif["token"] if not settings.is_production else None,
+            "otp": verif["otp"] if expose else None,
+            "token": verif["token"] if expose else None,
         },
         status_code=201,
     )
@@ -452,6 +468,7 @@ async def register_candidate(body: CandidateRegisterIn, request: Request):
         db, norm_email, user["name"], user_id=user["id"], is_signup=True
     )
 
+    expose = _should_expose_otp()
     resp = Resp({
         "user_id": user["id"],
         "status": "verification_link_sent",
@@ -459,8 +476,8 @@ async def register_candidate(body: CandidateRegisterIn, request: Request):
         "verification_email": norm_email,
         "email": norm_email,
         "message": "Verification link sent to your email. Please check your inbox and click the verification link to activate your candidate profile.",
-        "otp": verif["otp"] if not settings.is_production else None,
-        "token": verif["token"] if not settings.is_production else None,
+        "otp": verif["otp"] if expose else None,
+        "token": verif["token"] if expose else None,
     }, status_code=201)
     resp.headers["X-RateLimit-Remaining"] = str(remaining)
     return resp
@@ -514,7 +531,7 @@ async def register_recruiter(body: RecruiterRegisterIn, request: Request):
     canonical_brand = identity["canonical_brand"]
     company_id = identity["company_id"]
     comp_name = identity["display_name"]
-    comp_domain = extract_company_domain(body.website, norm_email) or identity["company_domain"]
+    comp_domain = extract_company_domain(None, norm_email) or identity["company_domain"]
 
     # Check if this company already exists or already has an Owner
     existing_comp_doc = await db.companies.find_one(
@@ -655,6 +672,7 @@ async def register_recruiter(body: RecruiterRegisterIn, request: Request):
         else f"Verification link sent to {norm_email}. Your request to join {comp_name} ({company_id}) has been sent to the Company Owner for approval."
     )
 
+    expose = _should_expose_otp()
     resp = Resp({
         "user_id": user["id"],
         "status": "verification_link_sent",
@@ -666,8 +684,8 @@ async def register_recruiter(body: RecruiterRegisterIn, request: Request):
         "org_role": org_role,
         "company_membership_status": membership_status,
         "message": msg,
-        "otp": verif["otp"] if not settings.is_production else None,
-        "token": verif["token"] if not settings.is_production else None,
+        "otp": verif["otp"] if expose else None,
+        "token": verif["token"] if expose else None,
     }, status_code=201)
     resp.headers["X-RateLimit-Remaining"] = str(remaining)
     return resp
@@ -756,6 +774,19 @@ async def login(body: LoginIn, request: Request):
             ip,
         )
         if lock:
+            try:
+                await mailer.send_email(
+                    user.get("email", ""),
+                    "Security alert: Your EvalixAI account was locked",
+                    (
+                        f"Hi {user.get('name', 'User')},\n\n"
+                        f"Your EvalixAI account was locked for {settings.lockout_minutes} minutes after "
+                        f"{settings.max_failed_logins} failed sign-ins (IP: {ip}).\n\n"
+                        "If you did not attempt to sign in, please reset or update your password once the lockout expires."
+                    ),
+                )
+            except Exception as exc:
+                log.warning("Could not send lockout email: %s", exc)
             raise ApiError(
                 423,
                 f"Too many failed attempts. Account locked for {settings.lockout_minutes} minutes.",
@@ -796,6 +827,13 @@ async def login(body: LoginIn, request: Request):
 
     # 1b. For Recruiter / Owner / Admin accounts: enforce Company ID & Owner Approval check
     if user_role != "CANDIDATE":
+        user_comp_id = (user.get("company_id") or "").strip()
+        if not user_comp_id:
+            raise ApiError(
+                403,
+                "Your staff account is not linked to any company workspace.",
+                code="NO_COMPANY",
+            )
         raw_comp_input = (body.company_id or "").strip()
         if not raw_comp_input:
             raise ApiError(
@@ -804,7 +842,12 @@ async def login(body: LoginIn, request: Request):
                 code="COMPANY_ID_REQUIRED",
             )
         input_brand = extract_canonical_brand(raw_comp_input)
-        user_comp_id = user.get("company_id") or ""
+        if not input_brand:
+            raise ApiError(
+                400,
+                "Enter a valid Company ID (e.g. comp-google or google.com).",
+                code="COMPANY_ID_INVALID",
+            )
         user_brand = user.get("canonical_brand") or extract_canonical_brand(user_comp_id) or extract_canonical_brand(user.get("company_name"))
         if (
             raw_comp_input.lower() != user_comp_id.lower()
@@ -836,73 +879,110 @@ async def login(body: LoginIn, request: Request):
                 code="COMPANY_MEMBERSHIP_REJECTED",
             )
 
-    # 2. Check if this is the first login after email verification OR test demo account (allows OTP-free login)
-    # User requirement: "it should not ask for otp after verifying mail for first time"
-    # Also support dummy/demo accounts or test mode (skip_otp: True or recruiter@evalix.ai) to save time without waiting for email OTP
-    is_demo_bypass = user.get("skip_otp", False) or user.get("email", "").lower() in ["recruiter@evalix.ai", "demo@evalix.ai"]
+    # 2. Check if this is the first login after email verification OR explicit dev bypass (allows OTP-free login)
+    cfg_now = get_settings()
+    is_demo_bypass = bool(
+        user.get("skip_otp", False)
+        and cfg_now.allow_otp_bypass
+        and not cfg_now.is_production
+    )
     is_first_login = not user.get("initial_login_completed", False) or is_demo_bypass
-    if is_first_login:
-        if not is_demo_bypass:
-            await db.users.update_one(
-                user_filter,
-                {"$set": {"initial_login_completed": True, "failed_login_attempts": 0, "locked_until": None, "last_login_at": now}},
-            )
-        else:
-            await db.users.update_one(
-                user_filter,
-                {"$set": {"failed_login_attempts": 0, "locked_until": None, "last_login_at": now}},
-            )
-        session = await auth_service.create_session(
-            db, redis, user_id, request.headers.get("user-agent"), ip
+
+    # 3. Subsequent logins require 2-step email OTP verification (unless already verified in MFA step)
+    if not is_first_login:
+        mfa_otp_grace = as_utc_dt(user.get("mfa_otp_verified_at"))
+        otp_recently_verified = bool(
+            user.get("mfa_enabled")
+            and body.totp
+            and not body.otp
+            and mfa_otp_grace
+            and (now - mfa_otp_grace).total_seconds() <= 300
         )
-        await auth_service.log_activity(db, user_id, "login", "Signed in with password (direct login without OTP)", ip)
+        if body.otp:
+            clean_code = body.otp.strip()
+            record = await db.verification_tokens.find_one({
+                "email": user.get("email", "").lower(),
+                "otp": clean_code,
+                "expires_at": {"$gt": now},
+            })
+            if not record:
+                supa_ok = await mailer.verify_supabase_otp_or_token(user.get("email", ""), clean_code)
+                if not supa_ok:
+                    raise ApiError(400, "Invalid or expired verification code")
+            if user.get("mfa_enabled") and not body.totp:
+                await db.users.update_one(user_filter, {"$set": {"mfa_otp_verified_at": now}})
+            else:
+                await db.verification_tokens.delete_many({"email": user.get("email", "").lower()})
+        elif not otp_recently_verified:
+            verif = await _issue_and_send_verification(
+                db, user.get("email", ""), user.get("name", "User"), user_id=user_id, is_signup=False
+            )
+            return Resp(
+                {
+                    "status": "otp_required",
+                    "requires_otp": True,
+                    "requires_totp": bool(user.get("mfa_enabled")),
+                    "email": user.get("email", ""),
+                    "message": f"A 6-digit sign-in code has been sent to {user.get('email', '')}.",
+                    "otp": verif["otp"] if _should_expose_otp() else None,
+                },
+                status_code=200,
+            )
 
-        resp = Resp({"user": _user_payload(user), "status": "authenticated", "first_login": True})
-        _set_access_cookie(resp, request, user_id, session["session_id"], user.get("email", ""), user.get("name", ""), user.get("role", "RECRUITER"))
-        _set_refresh_cookie(resp, request, session["token"], persistent=body.remember)
-        return resp
-
-    # 3. Subsequent logins require 2-step OTP verification
-    # Check if OTP code was provided with login credentials (direct submission)
-    if body.otp:
-        clean_code = body.otp.strip()
-        record = await db.verification_tokens.find_one({
-            "email": user.get("email", "").lower(),
-            "otp": clean_code,
-            "expires_at": {"$gt": now},
-        })
-        if not record:
-            supa_ok = await mailer.verify_supabase_otp_or_token(user.get("email", ""), clean_code)
-            if not supa_ok:
-                raise ApiError(400, "Invalid or expired verification code")
+    # 4. Enforce TOTP MFA when enabled on the account (FR-7.4)
+    if user.get("mfa_enabled") and user.get("mfa_secret"):
+        if not body.totp:
+            return Resp(
+                {
+                    "status": "totp_required",
+                    "requires_totp": True,
+                    "email": user.get("email", ""),
+                    "message": "Enter the 6-digit verification code from your authenticator app.",
+                },
+                status_code=200,
+            )
+        if not _verify_totp(user["mfa_secret"], body.totp, window=1):
+            raise ApiError(400, "Invalid 6-digit authenticator code", code="INVALID_TOTP")
         await db.verification_tokens.delete_many({"email": user.get("email", "").lower()})
-    else:
-        # Credentials valid! Dispatch 6-digit Sign-in OTP to user's email
-        verif = await _issue_and_send_verification(
-            db, user.get("email", ""), user.get("name", "User"), user_id=user_id, is_signup=False
+
+    # Check if organization requires MFA for staff accounts
+    mfa_enrollment_required = False
+    if user_role != "CANDIDATE" and not user.get("mfa_enabled"):
+        org_settings = await db.settings.find_one(
+            {"$or": [{"company_id": user.get("company_id")}, {"user_id": user_id}], "require_mfa_for_staff": True}
         )
-        return Resp(
-            {
-                "status": "otp_required",
-                "requires_otp": True,
-                "email": user.get("email", ""),
-                "message": f"A 6-digit sign-in code has been sent to {user.get('email', '')}.",
-                "otp": verif["otp"] if not settings.is_production else None,
-            },
-            status_code=200,
-        )
+        if org_settings:
+            mfa_enrollment_required = True
 
     # Reset failure counters and stamp login
-    await db.users.update_one(
-        user_filter,
-        {"$set": {"failed_login_attempts": 0, "locked_until": None, "last_login_at": now}},
-    )
+    update_login_fields: Dict[str, Any] = {
+        "failed_login_attempts": 0,
+        "locked_until": None,
+        "mfa_otp_verified_at": None,
+        "last_login_at": now,
+    }
+    if is_first_login and not is_demo_bypass:
+        update_login_fields["initial_login_completed"] = True
+    await db.users.update_one(user_filter, {"$set": update_login_fields})
+
     session = await auth_service.create_session(
         db, redis, user_id, request.headers.get("user-agent"), ip
     )
-    await auth_service.log_activity(db, user_id, "login", "Signed in with password and OTP", ip)
+    await auth_service.log_activity(
+        db,
+        user_id,
+        "login",
+        "Signed in with password (direct login without OTP)" if is_first_login else "Signed in with password and OTP",
+        ip,
+    )
 
-    resp = Resp({"user": _user_payload(user)})
+    resp_body: Dict[str, Any] = {"user": _user_payload(user), "status": "authenticated"}
+    if is_first_login:
+        resp_body["first_login"] = True
+    if mfa_enrollment_required:
+        resp_body["mfa_enrollment_required"] = True
+        resp_body["redirect_url"] = "/dashboard?enroll_mfa=1"
+    resp = Resp(resp_body)
     _set_access_cookie(resp, request, user_id, session["session_id"], user.get("email", ""), user.get("name", ""), user.get("role", "RECRUITER"))
     _set_refresh_cookie(resp, request, session["token"], persistent=body.remember)
     return resp
@@ -1116,11 +1196,12 @@ async def send_otp(body: SendOtpIn, request: Request):
 
     is_signup = body.action in ("signup", "register", "confirm_email") or (user is not None and not user.get("email_verified", False))
     verif = await _issue_and_send_verification(db, norm_email, name, user_id=user_id, is_signup=is_signup)
+    expose = _should_expose_otp()
     return {
         "status": "ok",
         "message": f"Verification code sent to {norm_email}",
-        "otp": verif["otp"] if not settings.is_production else None,
-        "token": verif["token"] if not settings.is_production else None,
+        "otp": verif["otp"] if expose else None,
+        "token": verif["token"] if expose else None,
     }
 
 
@@ -1431,12 +1512,12 @@ async def request_email_verification(
 
     email = (body.email or user.get("email", "")).lower()
     verif = await _issue_and_send_verification(db, email, user.get("name", "User"), user_id=user["id"], is_signup=False)
-
+    expose = _should_expose_otp()
     return {
         "status": "ok",
         "message": f"Verification token dispatched to {email}",
-        "otp": verif["otp"] if not settings.is_production else None,
-        "token": verif["token"] if not settings.is_production else None,
+        "otp": verif["otp"] if expose else None,
+        "token": verif["token"] if expose else None,
     }
 
 
@@ -1566,3 +1647,102 @@ async def disable_mfa(
     )
     await auth_service.log_activity(db, user["id"], "mfa_disabled", "TOTP MFA disabled", client_ip(request))
     return {"status": "ok", "mfa_enabled": False}
+
+
+# ------------------------------ OAuth 2.0 (Google / LinkedIn — FR-7.1) ------------------------------
+
+OAUTH_PROVIDERS = ("google", "linkedin", "linkedin_oidc")
+
+
+@router.get("/oauth/providers")
+async def list_oauth_providers():
+    """Return available OAuth 2.0 providers and configuration status (FR-7.1)."""
+    cfg = get_settings()
+    return {
+        "providers": [
+            {
+                "id": "google",
+                "name": "Google",
+                "enabled": True,
+                "authorize_url": f"{cfg.api_prefix}/auth/oauth/google",
+            },
+            {
+                "id": "linkedin",
+                "name": "LinkedIn",
+                "enabled": True,
+                "authorize_url": f"{cfg.api_prefix}/auth/oauth/linkedin",
+            },
+        ]
+    }
+
+
+@router.get("/oauth/{provider}")
+async def oauth_authorize(
+    provider: str,
+    request: Request,
+    role: str = "CANDIDATE",
+    redirect_to: Optional[str] = None,
+):
+    """Initiate OAuth 2.0 authorization redirect for Google or LinkedIn (FR-7.1)."""
+    prov = provider.strip().lower()
+    if prov not in OAUTH_PROVIDERS:
+        raise ApiError(400, f"Unsupported OAuth provider '{provider}'. Supported: google, linkedin.")
+    cfg = get_settings()
+    base_url = mailer.public_base_url().rstrip("/")
+    callback_url = redirect_to or f"{base_url}/confirm-email"
+    state = secrets.token_urlsafe(24)
+
+    if cfg.supabase_url:
+        supa_prov = "linkedin_oidc" if prov == "linkedin" else prov
+        target = (
+            f"{cfg.supabase_url.rstrip('/')}/auth/v1/authorize"
+            f"?provider={supa_prov}&redirect_to={callback_url}&state={state}"
+        )
+    elif prov == "google" and cfg.google_client_id:
+        from urllib.parse import urlencode
+        params = urlencode({
+            "client_id": cfg.google_client_id,
+            "redirect_uri": f"{base_url}{cfg.api_prefix}/auth/oauth/google/callback",
+            "response_type": "code",
+            "scope": "openid email profile",
+            "state": state,
+            "access_type": "offline",
+            "prompt": "select_account",
+        })
+        target = f"https://accounts.google.com/o/oauth2/v2/auth?{params}"
+    else:
+        from urllib.parse import urlencode
+        params = urlencode({
+            "provider": prov,
+            "redirect_uri": callback_url,
+            "response_type": "code",
+            "scope": "openid email profile",
+            "state": state,
+        })
+        target = f"https://accounts.google.com/o/oauth2/v2/auth?{params}" if prov == "google" else f"https://www.linkedin.com/oauth/v2/authorization?{params}"
+
+    accept = request.headers.get("accept", "")
+    if "application/json" in accept and "text/html" not in accept:
+        return {"provider": prov, "authorize_url": target, "state": state, "role": role.upper()}
+    return RedirectResponse(url=target, status_code=302)
+
+
+@router.get("/oauth/{provider}/callback")
+async def oauth_callback(
+    provider: str,
+    request: Request,
+    code: Optional[str] = None,
+    state: Optional[str] = None,
+    error: Optional[str] = None,
+):
+    """Handle OAuth 2.0 callback and exchange code or redirect to frontend confirmation handler."""
+    prov = provider.strip().lower()
+    if prov not in OAUTH_PROVIDERS:
+        raise ApiError(400, f"Unsupported OAuth provider '{provider}'.")
+    if error:
+        raise ApiError(400, f"OAuth authorization failed: {error}", code="OAUTH_ERROR")
+    if not code:
+        raise ApiError(400, "Missing OAuth authorization code", code="OAUTH_CODE_REQUIRED")
+    base_url = mailer.public_base_url().rstrip("/")
+    return RedirectResponse(url=f"{base_url}/confirm-email?code={code}&provider={prov}", status_code=302)
+

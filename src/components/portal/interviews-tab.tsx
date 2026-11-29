@@ -56,7 +56,7 @@ export function InterviewsTab({ profile }: { profile: PortalProfile | null }) {
                       ? "bg-[#6f7c3d] text-white"
                       : isAssigned
                       ? "bg-[#fbeeed] text-[#932724]"
-                      : "bg-[#eeece1] text-[#8a8578]"
+                      : "bg-[#eeece1] text-[#6b665b]"
                   )}
                 >
                   {isCompleted
@@ -87,7 +87,7 @@ export function InterviewsTab({ profile }: { profile: PortalProfile | null }) {
 
         {!isAssigned && (
           <div className="mt-6 flex items-start gap-3 rounded-2xl border border-dashed border-[#d9d5c3] bg-[#faf8ef] p-4 text-[13.5px] text-[#55524a]">
-            <AlertCircle className="size-5 shrink-0 text-[#8a8578]" />
+            <AlertCircle className="size-5 shrink-0 text-[#6b665b]" />
             <p>
               The interview opens after successful completion of the assessment stage.
             </p>
@@ -98,7 +98,7 @@ export function InterviewsTab({ profile }: { profile: PortalProfile | null }) {
         {isAssigned && (
           <div className="mt-6 grid grid-cols-2 gap-3 border-t border-[#e5e2d2] pt-6 sm:grid-cols-4">
             <div className="rounded-2xl border border-[#e5e2d2] bg-[#faf8ef] p-3.5">
-              <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#8a8578]">
+              <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#6b665b]">
                 <Mic className="size-3.5" /> Modality
               </span>
               <p className="mt-1 font-serif-display text-[18px] font-bold text-[#1d1b15]">
@@ -107,7 +107,7 @@ export function InterviewsTab({ profile }: { profile: PortalProfile | null }) {
             </div>
 
             <div className="rounded-2xl border border-[#e5e2d2] bg-[#faf8ef] p-3.5">
-              <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#8a8578]">
+              <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#6b665b]">
                 <Sparkles className="size-3.5" /> Format
               </span>
               <p className="mt-1 font-serif-display text-[18px] font-bold text-[#1d1b15]">
@@ -116,7 +116,7 @@ export function InterviewsTab({ profile }: { profile: PortalProfile | null }) {
             </div>
 
             <div className="rounded-2xl border border-[#e5e2d2] bg-[#faf8ef] p-3.5">
-              <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#8a8578]">
+              <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#6b665b]">
                 <MessageSquare className="size-3.5" /> Focus
               </span>
               <p className="mt-1 font-serif-display text-[18px] font-bold text-[#1d1b15]">
@@ -125,7 +125,7 @@ export function InterviewsTab({ profile }: { profile: PortalProfile | null }) {
             </div>
 
             <div className="rounded-2xl border border-[#e5e2d2] bg-[#faf8ef] p-3.5">
-              <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#8a8578]">
+              <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#6b665b]">
                 <Award className="size-3.5" /> Evaluation
               </span>
               <p className="mt-1 font-serif-display text-[18px] font-bold text-[#1d1b15]">
@@ -169,19 +169,19 @@ export function InterviewsTab({ profile }: { profile: PortalProfile | null }) {
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div className="rounded-2xl border border-[#e5e2d2] bg-[#faf8ef] p-4 text-center">
-                  <p className="text-[12px] text-[#8a8578]">Technical Depth</p>
+                  <p className="text-[12px] text-[#6b665b]">Technical Depth</p>
                   <p className="font-serif-display text-[24px] font-bold text-[#1d1b15]">
                     {scorecard.technical_score}/100
                   </p>
                 </div>
                 <div className="rounded-2xl border border-[#e5e2d2] bg-[#faf8ef] p-4 text-center">
-                  <p className="text-[12px] text-[#8a8578]">Problem Solving</p>
+                  <p className="text-[12px] text-[#6b665b]">Problem Solving</p>
                   <p className="font-serif-display text-[24px] font-bold text-[#1d1b15]">
                     {scorecard.problem_solving_score}/100
                   </p>
                 </div>
                 <div className="rounded-2xl border border-[#e5e2d2] bg-[#faf8ef] p-4 text-center">
-                  <p className="text-[12px] text-[#8a8578]">Communication Clarity</p>
+                  <p className="text-[12px] text-[#6b665b]">Communication Clarity</p>
                   <p className="font-serif-display text-[24px] font-bold text-[#1d1b15]">
                     {scorecard.communication_score}/100
                   </p>
@@ -271,7 +271,7 @@ export function InterviewsTab({ profile }: { profile: PortalProfile | null }) {
         <h3 className="font-serif-display text-[20px] text-[#1d1b15]">
           Interview Best Practices & Tips
         </h3>
-        <p className="mt-1 text-[13.5px] text-[#8a8578]">
+        <p className="mt-1 text-[13.5px] text-[#6b665b]">
           Follow these strategies to perform your best with the AI interviewer.
         </p>
 
@@ -329,7 +329,7 @@ export function InterviewsTab({ profile }: { profile: PortalProfile | null }) {
       {/* When not scheduled yet */}
       {!isAssigned && (
         <section className="rounded-3xl border border-[#e5e2d2] bg-[#fffdf7] p-8 text-center shadow-sm">
-          <HelpCircle className="mx-auto size-10 text-[#8a8578]" />
+          <HelpCircle className="mx-auto size-10 text-[#6b665b]" />
           <h3 className="mt-3 font-serif-display text-[20px] text-[#1d1b15]">
             No Interview Scheduled Yet
           </h3>

@@ -168,19 +168,19 @@ export function JobsTab({
         <h2 className="font-serif-display text-[22px] font-semibold text-[#1d1b15]">
           Explore Active Opportunities
         </h2>
-        <p className="mt-1 text-[13.5px] text-[#8a8578]">
+        <p className="mt-1 text-[13.5px] text-[#6b665b]">
           Find positions tailored to your skill set and submit applications with instant recruiter synchronization.
         </p>
 
         <div className="mt-6 flex flex-col gap-3 sm:flex-row">
           <div className="relative flex-1">
-            <Search className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[#8a8578]" />
+            <Search className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[#6b665b]" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search by role, department or skills (e.g. Python, React)..."
-              className="h-10 w-full rounded-full border border-[#e5e2d2] bg-[#faf8ef] pl-10 pr-4 text-[13px] text-[#1d1b15] placeholder-[#8a8578] focus:border-[#6f7c3d] focus:outline-none focus:ring-1 focus:ring-[#6f7c3d]"
+              className="h-10 w-full rounded-full border border-[#e5e2d2] bg-[#faf8ef] pl-10 pr-4 text-[13px] text-[#1d1b15] placeholder-[#6b665b] focus:border-[#6f7c3d] focus:outline-none focus:ring-1 focus:ring-[#6f7c3d]"
             />
           </div>
 
@@ -211,8 +211,8 @@ export function JobsTab({
           <p className="mt-2 text-[14px] font-medium">{error}</p>
         </div>
       ) : filteredJobs.length === 0 ? (
-        <div className="rounded-2xl border border-[#e5e2d2] bg-[#fffdf7] p-8 text-center text-[#8a8578]">
-          <Briefcase className="mx-auto size-8 text-[#8a8578]" />
+        <div className="rounded-2xl border border-[#e5e2d2] bg-[#fffdf7] p-8 text-center text-[#6b665b]">
+          <Briefcase className="mx-auto size-8 text-[#6b665b]" />
           <p className="mt-2 text-[14px]">No positions found matching your filter criteria.</p>
         </div>
       ) : (
@@ -262,13 +262,13 @@ export function JobsTab({
 
                   <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] text-[#55524a]">
                     <span className="flex items-center gap-1">
-                      <Building2 className="size-3.5 text-[#8a8578]" /> {job.dept}
+                      <Building2 className="size-3.5 text-[#6b665b]" /> {job.dept}
                     </span>
                     <span className="flex items-center gap-1">
-                      <MapPin className="size-3.5 text-[#8a8578]" /> {job.location}
+                      <MapPin className="size-3.5 text-[#6b665b]" /> {job.location}
                     </span>
                     <span className="flex items-center gap-1">
-                      <Clock className="size-3.5 text-[#8a8578]" /> {job.type}
+                      <Clock className="size-3.5 text-[#6b665b]" /> {job.type}
                     </span>
                     {job.minExperience ? (
                       <span>{job.minExperience}+ years exp.</span>

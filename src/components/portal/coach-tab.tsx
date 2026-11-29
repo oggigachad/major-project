@@ -141,7 +141,7 @@ export function CoachTab({ profile }: { profile: PortalProfile | null }) {
 
       {/* Suggested Topic Chips */}
       <div className="flex flex-wrap items-center gap-2">
-        <span className="flex items-center gap-1 text-[12px] font-semibold text-[#8a8578]">
+        <span className="flex items-center gap-1 text-[12px] font-semibold text-[#6b665b]">
           <Lightbulb className="size-3.5" /> Suggested:
         </span>
         {suggestions.map((s) => (
@@ -198,7 +198,7 @@ export function CoachTab({ profile }: { profile: PortalProfile | null }) {
               <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#dde0b8] text-[#454e1e]">
                 <Sparkles className="size-4" />
               </span>
-              <div className="flex items-center gap-2 rounded-2xl border border-[#e5e2d2] bg-[#faf8ef] px-4 py-3 text-[13px] text-[#8a8578] rounded-tl-none">
+              <div className="flex items-center gap-2 rounded-2xl border border-[#e5e2d2] bg-[#faf8ef] px-4 py-3 text-[13px] text-[#6b665b] rounded-tl-none">
                 <Loader2 className="size-4 animate-spin text-[#6f7c3d]" />
                 Cindy is analyzing and formulating guidance...
               </div>
@@ -223,7 +223,7 @@ export function CoachTab({ profile }: { profile: PortalProfile | null }) {
               disabled={loading}
               onChange={(e) => setInput(e.target.value)}
               placeholder={`Ask Cindy anything about preparing for ${role}...`}
-              className="h-11 flex-1 rounded-full border border-[#e5e2d2] bg-[#fffdf7] px-5 text-[13.5px] text-[#1d1b15] placeholder-[#8a8578] focus:border-[#6f7c3d] focus:outline-none focus:ring-1 focus:ring-[#6f7c3d] disabled:opacity-60"
+              className="h-11 flex-1 rounded-full border border-[#e5e2d2] bg-[#fffdf7] px-5 text-[13.5px] text-[#1d1b15] placeholder-[#6b665b] focus:border-[#6f7c3d] focus:outline-none focus:ring-1 focus:ring-[#6f7c3d] disabled:opacity-60"
             />
             <button
               type="submit"

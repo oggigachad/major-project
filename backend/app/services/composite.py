@@ -39,23 +39,73 @@ def normalise_weights(raw: Optional[Dict[str, Any]]) -> Dict[str, float]:
 
 
 def candidate_stage_scores(cand: Dict[str, Any]) -> Dict[str, Optional[float]]:
-    """None means the stage has not produced a score yet."""
+    """None means the stage has not been attempted yet.
+    A completed stage scored 0 is returned as 0.0 (never dropped as 'not attempted' — fixes D3)."""
     scores = cand.get("scores") or {}
 
-    def pick(*names: str) -> Optional[float]:
-        for name in names:
-            value = cand.get(name)
-            if value is None:
-                value = scores.get(name.replace("_score", ""))
-            if isinstance(value, (int, float)) and value > 0:
-                return float(value)
+    def raw_val(field: str, short_key: str) -> Optional[float]:
+        val = cand.get(field)
+        if val is None:
+            val = scores.get(short_key)
+        if isinstance(val, (int, float)):
+            return float(val)
         return None
 
+    # 1. Resume screening
+    r_val = raw_val("resume_score", "resume")
+    r_attempted = (
+        (r_val is not None and r_val > 0)
+        or (cand.get("match") or 0) > 0
+        or bool(cand.get("parsed_profile"))
+        or bool(cand.get("resume_text"))
+        or bool(cand.get("resume_locked"))
+    )
+    resume_score = (r_val if r_val is not None else 0.0) if r_attempted else None
+
+    # 2. Assessment
+    a_val = raw_val("assessment_score", "assessment")
+    a_res = cand.get("assessment_result")
+    a_attempted = (
+        (a_val is not None and a_val > 0)
+        or (isinstance(a_res, dict) and a_res.get("status") in ("COMPLETED", "INVALIDATED", "PASSED", "FAILED"))
+        or bool(cand.get("assessment_sections"))
+    )
+    assessment_score = (a_val if a_val is not None else 0.0) if a_attempted else None
+
+    # 3. Interview
+    i_val = raw_val("interview_score", "interview")
+    i_obj = cand.get("interview")
+    i_attempted = (
+        (i_val is not None and i_val > 0)
+        or (
+            isinstance(i_obj, dict)
+            and (
+                bool(i_obj.get("completed"))
+                or bool(i_obj.get("completed_at"))
+                or bool(i_obj.get("verdict"))
+                or isinstance(i_obj.get("scorecard"), dict)
+            )
+        )
+    )
+    interview_score = (i_val if i_val is not None else 0.0) if i_attempted else None
+
+    # 4. Coding task
+    c_val = raw_val("task_score", "task")
+    t_obj = cand.get("task")
+    c_attempted = (
+        (c_val is not None and c_val > 0)
+        or (
+            isinstance(t_obj, dict)
+            and bool(str(t_obj.get("source_code") or t_obj.get("sourceCode") or "").strip())
+        )
+    )
+    coding_score = (c_val if c_val is not None else 0.0) if c_attempted else None
+
     return {
-        "resume": pick("resume_score"),
-        "assessment": pick("assessment_score"),
-        "interview": pick("interview_score"),
-        "coding": pick("task_score"),
+        "resume": resume_score,
+        "assessment": assessment_score,
+        "interview": interview_score,
+        "coding": coding_score,
     }
 
 

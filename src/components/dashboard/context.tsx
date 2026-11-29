@@ -245,7 +245,16 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
 
       case "stats:updated":
         if (payload && (!payload.scope || payload.scope === "personal")) {
-          setStats(payload);
+          if (payload.target_user_id) {
+            setUser((currUser) => {
+              if (currUser && currUser.id === payload.target_user_id) {
+                setStats(payload);
+              }
+              return currUser;
+            });
+          } else {
+            refreshStats();
+          }
         }
         break;
 
@@ -736,7 +745,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
                   className={cn(
                     "size-[18px] shrink-0",
                     t.tone === "success" && "text-[#6f7c3d]",
-                    t.tone === "info" && "text-[#8a8578]",
+                    t.tone === "info" && "text-[#6b665b]",
                     t.tone === "error" && "text-[#a15b48]"
                   )}
                 />

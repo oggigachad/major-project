@@ -12,11 +12,13 @@ Hierarchy (strictly enforced):
     dedicated Company Data section.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+import secrets
 from typing import Any, Dict, List, Optional
+import uuid
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, EmailStr, Field
 
 from app.api.deps import db_from, get_payload, redis_from
 from app.api.v1.auth import canonicalize_company_identity
@@ -25,7 +27,7 @@ from app.core.access import require_recruiter
 from app.core.guards import ApiError, origin_allowed
 from app.core.state_machines import MEMBERSHIP_STATUS_FSM
 from app.serializers import serialize_candidate, serialize_job
-from app.services import auth_service
+from app.services import auth_service, mailer
 from app.services.pipeline import notify_recruiters
 from app.services.stats_service import get_stats, job_pipelines
 
@@ -33,7 +35,14 @@ router = APIRouter(prefix="/company", tags=["company"])
 
 
 class RoleUpdateIn(BaseModel):
-    org_role: str  # "ADMIN" or "RECRUITER" (strictly 1 OWNER per company)
+    org_role: str  # "ADMIN", "RECRUITER", or "HIRING_MANAGER" (strictly 1 OWNER per company)
+
+
+class TeamInviteIn(BaseModel):
+    email: EmailStr
+    name: Optional[str] = Field(default=None, max_length=100)
+    org_role: str = Field(default="RECRUITER", max_length=30)
+    role: Optional[str] = Field(default=None, max_length=30)
 
 
 async def _current_recruiter_and_company(db, claims: Dict[str, Any]) -> tuple[Dict[str, Any], Dict[str, Any]]:
@@ -437,10 +446,12 @@ async def update_member_org_role(
     comp_id = comp_doc["company_id"]
 
     new_role = (body.org_role or "").strip().upper()
-    if new_role not in ("ADMIN", "RECRUITER"):
+    if new_role in ("HIRING_TEAM", "REVIEWER", "HIRING_TEAM_MEMBER"):
+        new_role = "HIRING_MANAGER"
+    if new_role not in ("ADMIN", "RECRUITER", "HIRING_MANAGER"):
         raise ApiError(
             400,
-            "Invalid organization role. Only 1 Company Owner is permitted; members can be promoted to ADMIN or set to RECRUITER.",
+            "Invalid organization role. Members can be set to ADMIN, RECRUITER, or HIRING_MANAGER.",
         )
 
     target = await db.users.find_one({"id": member_id, "company_id": comp_id})
@@ -488,3 +499,101 @@ async def update_member_org_role(
         "org_role": new_role,
         "message": f"{target.get('name')} updated to {new_role}.",
     }
+
+
+# ------------------------------ Team Invitations (FR-7.5) ------------------------------
+
+@router.post("/invites", status_code=201)
+@router.post("/invitations", status_code=201)
+async def create_company_invite(
+    body: TeamInviteIn,
+    request: Request,
+    claims: Dict[str, Any] = Depends(get_payload),
+):
+    """Owner or Admin invites a team member by email with a pre-approved role token (FR-7.5)."""
+    if not origin_allowed(request):
+        raise ApiError(403, "Cross-origin request rejected")
+    db = db_from(request)
+    user, comp_doc = await _current_recruiter_and_company(db, claims)
+    _require_owner_or_admin(user)
+    comp_id = comp_doc["company_id"]
+    comp_name = comp_doc.get("company_name") or "EvalixAI Organization"
+
+    raw_role = (body.role or body.org_role or "RECRUITER").strip().upper()
+    if raw_role in ("HIRING_TEAM", "REVIEWER", "HIRING_TEAM_MEMBER"):
+        raw_role = "HIRING_MANAGER"
+    if raw_role not in ("ADMIN", "RECRUITER", "HIRING_MANAGER"):
+        raise ApiError(422, "Invited role must be ADMIN, RECRUITER, or HIRING_MANAGER")
+
+    norm_email = body.email.strip().lower()
+    now = datetime.now(timezone.utc)
+    invite_id = f"inv-{uuid.uuid4().hex[:8]}"
+    token = secrets.token_urlsafe(24)
+
+    invite_doc = {
+        "id": invite_id,
+        "invite_id": invite_id,
+        "token": token,
+        "company_id": comp_id,
+        "company_name": comp_name,
+        "email": norm_email,
+        "name": (body.name or "").strip() or norm_email.split("@")[0],
+        "org_role": raw_role,
+        "status": "PENDING",
+        "invited_by_id": user["id"],
+        "invited_by_name": user.get("name"),
+        "created_at": now.isoformat(),
+        "expires_at": (now + timedelta(days=7)).isoformat(),
+    }
+    await db.company_invites.insert_one(dict(invite_doc))
+
+    invite_url = f"{mailer.public_base_url().rstrip('/')}/invite/{token}"
+    await mailer.send_email(
+        norm_email,
+        f"You've been invited to join {comp_name} on EvalixAI",
+        (
+            f"Hello {invite_doc['name']},\n\n"
+            f"{user.get('name')} invited you to join {comp_name} ({comp_id}) as {raw_role} on EvalixAI.\n\n"
+            f"Accept your invitation here:\n{invite_url}\n\n"
+            f"Invitation Token: {token}\n"
+            "This invitation expires in 7 days."
+        ),
+    )
+    await auth_service.log_activity(
+        db, user["id"], "team_invite_sent", f"Invited {norm_email} as {raw_role} to {comp_id}"
+    )
+    return {"status": "ok", "invite": invite_doc, "invitation": invite_doc, "token": token, "invite_url": invite_url}
+
+
+@router.get("/invites")
+@router.get("/invitations")
+async def list_company_invites(request: Request, claims: Dict[str, Any] = Depends(get_payload)):
+    """List pending and accepted team invitations for the company (FR-7.5)."""
+    db = db_from(request)
+    user, comp_doc = await _current_recruiter_and_company(db, claims)
+    _require_owner_or_admin(user)
+    comp_id = comp_doc["company_id"]
+    rows = [
+        inv
+        async for inv in db.company_invites.find({"company_id": comp_id}, {"_id": 0}).sort("created_at", -1)
+    ]
+    return {"invites": rows, "invitations": rows, "total": len(rows)}
+
+
+@router.delete("/invites/{invite_id}")
+@router.delete("/invitations/{invite_id}")
+async def revoke_company_invite(invite_id: str, request: Request, claims: Dict[str, Any] = Depends(get_payload)):
+    """Revoke a pending team invitation (FR-7.5)."""
+    if not origin_allowed(request):
+        raise ApiError(403, "Cross-origin request rejected")
+    db = db_from(request)
+    user, comp_doc = await _current_recruiter_and_company(db, claims)
+    _require_owner_or_admin(user)
+    comp_id = comp_doc["company_id"]
+    res = await db.company_invites.delete_one(
+        {"company_id": comp_id, "$or": [{"id": invite_id}, {"invite_id": invite_id}, {"token": invite_id}]}
+    )
+    if res.deleted_count == 0:
+        raise ApiError(404, "Invitation not found")
+    return {"status": "ok", "revoked": invite_id}
+

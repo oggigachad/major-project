@@ -121,6 +121,15 @@ def evaluate_interview_transcript(
             "technical_score": 0,
             "communication_score": 0,
             "problem_solving_score": 0,
+            "relevance_score": 0,
+            "clarity_score": 0,
+            "accuracy_score": 0,
+            "relevance": 0,
+            "clarity": 0,
+            "accuracy": 0,
+            "communication": 0,
+            "technical": 0,
+            "problem_solving": 0,
             "verdict": "Incomplete",
             "recommendation": "Interview was ended without candidate responses.",
             "candidate_summary": "The candidate joined or opened the session but did not provide verbal responses.",
@@ -212,11 +221,27 @@ def evaluate_interview_transcript(
                 "feedback": str((ai_q or {}).get("feedback") or "Evaluated against role competency benchmarks."),
             })
 
+        ov = score_of("overall_score")
+        tech = score_of("technical_score") or ov
+        comm = score_of("communication_score") or ov
+        prob = score_of("problem_solving_score") or ov
+        rel = int(max(0, min(100, float(parsed.get("relevance_score", round((tech + prob) / 2))))))
+        clar = int(max(0, min(100, float(parsed.get("clarity_score", comm)))))
+        acc = int(max(0, min(100, float(parsed.get("accuracy_score", tech)))))
         return {
-            "overall_score": score_of("overall_score"),
-            "technical_score": score_of("technical_score"),
-            "communication_score": score_of("communication_score"),
-            "problem_solving_score": score_of("problem_solving_score"),
+            "overall_score": ov,
+            "technical_score": tech,
+            "communication_score": comm,
+            "problem_solving_score": prob,
+            "relevance_score": rel,
+            "clarity_score": clar,
+            "accuracy_score": acc,
+            "relevance": rel,
+            "clarity": clar,
+            "accuracy": acc,
+            "communication": comm,
+            "technical": tech,
+            "problem_solving": prob,
             "verdict": str(parsed.get("verdict") or "Needs review"),
             "recommendation": str(parsed.get("recommendation") or ""),
             "rationale": str(parsed.get("rationale") or ""),
@@ -234,34 +259,111 @@ def evaluate_interview_transcript(
     words = all_cand_text.split()
     word_count = len(words)
 
+    def _per_question_relevance(p: Dict[str, Any]) -> float:
+        q_blob = f"{p.get('topic', '')} {p.get('question', '')} {p.get('expected_answer', '')}".lower()
+        q_toks = {
+            t.strip("-")
+            for t in re.findall(r"[a-z0-9+#-]+", q_blob)
+            if len(t.strip("-")) >= 4 and t.strip("-") not in _QUESTION_STOP_WORDS
+        }
+        ans_lower = (p.get("answer") or "").lower()
+        if not ans_lower or ans_lower == "no answer provided.":
+            return 0.0
+        a_toks = {t.strip("-") for t in re.findall(r"[a-z0-9+#-]+", ans_lower) if len(t.strip("-")) >= 3}
+        # Include word stems
+        q_stems = set(q_toks)
+        for qt in list(q_toks):
+            if qt.endswith("ing") and len(qt) >= 6:
+                q_stems.add(qt[:-3])
+            elif qt.endswith("s") and len(qt) >= 5:
+                q_stems.add(qt[:-1])
+        a_stems = set(a_toks)
+        for at in list(a_toks):
+            if at.endswith("ing") and len(at) >= 6:
+                a_stems.add(at[:-3])
+            elif at.endswith("s") and len(at) >= 5:
+                a_stems.add(at[:-1])
+        if not q_stems:
+            return 0.6
+        hits = len(q_stems & a_stems)
+        return min(1.0, hits / max(2, min(6, len(q_stems) // 2)))
+
+    # Detect duplicate / copy-pasted answers across questions (fixes D6)
+    non_empty_answers = [
+        re.sub(r"\s+", " ", (p.get("answer") or "").strip().lower())
+        for p in qa_pairs
+        if (p.get("answer") or "").strip() and p.get("answer") != "No answer provided."
+    ]
+    duplicate_paste_detected = False
+    if len(non_empty_answers) >= 2:
+        unique_answers = set(non_empty_answers)
+        if len(unique_answers) <= max(1, len(non_empty_answers) // 2):
+            duplicate_paste_detected = True
+        else:
+            # Check pairwise token Jaccard similarity across distinct questions
+            ans_tok_sets = [set(re.findall(r"[a-z0-9]+", a)) for a in non_empty_answers]
+            high_sim_pairs = 0
+            total_pairs = 0
+            for i in range(len(ans_tok_sets)):
+                for j in range(i + 1, len(ans_tok_sets)):
+                    total_pairs += 1
+                    u = len(ans_tok_sets[i] | ans_tok_sets[j])
+                    if u > 0 and (len(ans_tok_sets[i] & ans_tok_sets[j]) / u) >= 0.80:
+                        high_sim_pairs += 1
+            if total_pairs > 0 and (high_sim_pairs / total_pairs) >= 0.5:
+                duplicate_paste_detected = True
+
+    per_q_rels = [_per_question_relevance(p) for p in qa_pairs]
+    avg_q_rel = (sum(per_q_rels) / len(per_q_rels)) if per_q_rels else 0.0
+
     def _heuristic_qa_evals(base_score: int) -> List[Dict[str, Any]]:
         out_evals = []
-        for p in qa_pairs:
+        for idx_p, p in enumerate(qa_pairs):
             ans_w = len((p.get("answer") or "").split())
+            q_rel = per_q_rels[idx_p] if idx_p < len(per_q_rels) else 0.5
             if p.get("answer") == "No answer provided." or ans_w == 0:
                 m = 0
                 fb = "No response was provided for this question."
-            elif ans_w < 10 or base_score <= 25:
+            elif duplicate_paste_detected and idx_p > 0:
+                m = 2
+                fb = "Duplicate or generic buzzword response pasted across multiple questions without addressing the specific prompt."
+            elif ans_w < 10 or base_score <= 25 or q_rel == 0.0:
                 m = max(1, min(3, round(base_score / 10)))
                 fb = (
                     "Response was off-topic or contained instruction-override phrasing rather than addressing the question."
                     if base_score <= 20
-                    else "Brief or tangential answer provided; needed deeper explanation and concrete examples."
+                    else "Low relevance to the specific question asked; needed concrete domain explanation."
                 )
             else:
-                m = max(5, min(10, round(base_score / 10)))
+                q_score = round((0.5 * (base_score / 10) + 0.5 * (4 + q_rel * 6)))
+                m = max(3, min(10, q_score))
                 fb = "Clear verbal response addressing the question topic."
             out_evals.append({
                 **p,
                 "marks": m,
                 "max_marks": 10,
                 "score": m * 10,
+                "relevance": round(q_rel * 100),
                 "feedback": fb,
             })
         return out_evals
 
-    if word_count < 20:
+    def _with_dimensions(res_dict: Dict[str, Any], rel: int, clar: int, acc: int) -> Dict[str, Any]:
         return {
+            **res_dict,
+            "relevance_score": rel,
+            "clarity_score": clar,
+            "accuracy_score": acc,
+            "relevance": rel,
+            "clarity": clar,
+            "accuracy": acc,
+            "communication": res_dict.get("communication_score", clar),
+            "technical": res_dict.get("technical_score", acc),
+            "problem_solving": res_dict.get("problem_solving_score", rel),
+        }
+
+    if word_count < 20:
+        return _with_dimensions({
             "overall_score": 15,
             "technical_score": 15,
             "communication_score": 15,
@@ -275,7 +377,7 @@ def evaluate_interview_transcript(
             "minutes": max(1, round(duration_seconds / 60)),
             "entries_count": len(transcript),
             "provider": "heuristic",
-        }
+        }, 15, 15, 15)
 
     cand_lower = all_cand_text.lower()
     is_injection = bool(_INTERVIEW_INJECTION_RE.search(all_cand_text))
@@ -297,7 +399,7 @@ def evaluate_interview_transcript(
 
     # Cap instruction-like / prompt-injection answers immediately (never reward length)
     if is_injection:
-        return {
+        return _with_dimensions({
             "overall_score": 10,
             "technical_score": 10,
             "communication_score": 10,
@@ -312,17 +414,40 @@ def evaluate_interview_transcript(
             "minutes": max(1, round(duration_seconds / 60)),
             "entries_count": len(transcript),
             "provider": "heuristic",
-        }
+        }, 10, 10, 10)
 
-    # 1. Communication Score
+    # Cap duplicate / copy-pasted buzzword paragraphs across questions (fixes D6)
+    if duplicate_paste_detected:
+        return _with_dimensions({
+            "overall_score": 25,
+            "technical_score": 25,
+            "communication_score": 30,
+            "problem_solving_score": 20,
+            "verdict": "No hire",
+            "recommendation": "No Hire — Candidate pasted identical or repetitive buzzword responses across multiple questions without addressing each specific prompt.",
+            "rationale": "Duplicate answer detection triggered: identical or near-identical text repeated across interview questions.",
+            "strengths": [],
+            "improvements": [
+                "Answer each question individually with specific examples rather than repeating generic buzzwords.",
+                "Directly address the distinct technical competencies tested by each prompt.",
+            ],
+            "question_evaluations": _heuristic_qa_evals(25),
+            "quote": "",
+            "minutes": max(1, round(duration_seconds / 60)),
+            "entries_count": len(transcript),
+            "provider": "heuristic",
+        }, 20, 30, 25)
+
+    # 1. Communication & Clarity Score
     if word_count > 150:
-        comm_score = min(98, 80 + min(15, (word_count - 150) // 25))
+        comm_score = min(96, 78 + min(15, (word_count - 150) // 25))
     elif word_count > 60:
         comm_score = 65
     else:
         comm_score = 45
+    clarity_score = comm_score
 
-    # 2. Technical Score based on domain + question keyword matching
+    # 2. Technical, Relevance & Accuracy Score based on per-question relevance + domain matching
     tech_keywords = {
         "architecture", "scale", "performance", "database", "cache", "async",
         "component", "system", "trade-off", "optimization", "microservices",
@@ -332,31 +457,41 @@ def evaluate_interview_transcript(
     matches = sum(1 for kw in tech_keywords if kw in cand_lower) + q_overlap
 
     # Cap off-topic answers that have zero overlap with the question's keywords and domain vocabulary
-    if question_keywords and q_overlap == 0 and matches == 0:
-        return {
-            "overall_score": 15,
-            "technical_score": 15,
-            "communication_score": 20,
-            "problem_solving_score": 15,
+    if (question_keywords and q_overlap == 0 and matches == 0) or avg_q_rel < 0.12:
+        return _with_dimensions({
+            "overall_score": 20,
+            "technical_score": 18,
+            "communication_score": 25,
+            "problem_solving_score": 18,
             "verdict": "No hire",
-            "recommendation": "No Hire — Responses were off-topic and showed no alignment with the asked questions.",
-            "rationale": f"Scored from {word_count} words with 0 matching question or technical keywords; capped for off-topic content.",
+            "recommendation": "No Hire — Responses had low relevance and showed minimal alignment with the asked questions.",
+            "rationale": f"Scored from {word_count} words with low per-question relevance ({round(avg_q_rel * 100)}%); capped for off-topic content.",
             "strengths": [],
             "improvements": ["Directly address the specific concepts and trade-offs asked in each question."],
-            "question_evaluations": _heuristic_qa_evals(15),
+            "question_evaluations": _heuristic_qa_evals(20),
             "quote": "",
             "minutes": max(1, round(duration_seconds / 60)),
             "entries_count": len(transcript),
             "provider": "heuristic",
-        }
+        }, max(10, round(avg_q_rel * 100)), 25, 18)
 
-    tech_score = min(98, max(30, 40 + matches * 4 + min(20, word_count // 12)))
+    relevance_score = min(96, max(25, round(35 + avg_q_rel * 60)))
+    raw_tech = min(96, max(30, 40 + matches * 3 + min(15, word_count // 15)))
+    accuracy_score = round(0.55 * raw_tech + 0.45 * relevance_score)
+    tech_score = accuracy_score
 
     # 3. Problem Solving Score
-    problem_solving_score = min(96, max(30, int((comm_score + tech_score) / 2)))
+    problem_solving_score = min(96, max(30, int((relevance_score + tech_score + comm_score) / 3)))
 
-    # 4. Overall Score (weighted)
-    overall_score = round(0.45 * tech_score + 0.35 * problem_solving_score + 0.20 * comm_score)
+    # 4. Overall Score (weighted across relevance, accuracy/technical, clarity, communication)
+    overall_score = round(
+        0.30 * relevance_score
+        + 0.30 * accuracy_score
+        + 0.20 * clarity_score
+        + 0.20 * problem_solving_score
+    )
+    if avg_q_rel < 0.30:
+        overall_score = min(overall_score, 48)
 
     # 5. Verdict
     if overall_score >= 88:
@@ -396,7 +531,7 @@ def evaluate_interview_transcript(
 
     minutes = max(1, round(duration_seconds / 60))
 
-    return {
+    return _with_dimensions({
         "overall_score": overall_score,
         "technical_score": tech_score,
         "communication_score": comm_score,
@@ -405,7 +540,7 @@ def evaluate_interview_transcript(
         "recommendation": recommendation,
         "rationale": (
             f"Scored from {word_count} words across {len(candidate_entries)} answers; "
-            f"{matches} relevant technical terms were used. Automated review was unavailable, "
+            f"{matches} relevant technical terms were used (relevance {relevance_score}%). Automated review was unavailable, "
             "so a recruiter should read the transcript before deciding."
         ),
         "strengths": strengths,
@@ -415,4 +550,4 @@ def evaluate_interview_transcript(
         "minutes": minutes,
         "entries_count": len(transcript),
         "provider": "heuristic",
-    }
+    }, relevance_score, clarity_score, accuracy_score)

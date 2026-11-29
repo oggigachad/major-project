@@ -8,9 +8,27 @@ from pydantic import BaseModel, EmailStr, Field, field_validator, model_validato
 
 NAME_MIN = "Name must be at least 2 characters"
 EMAIL_MSG = "Enter a valid email address"
-PASSWORD_MIN = "Password must be at least 8 characters"
+PASSWORD_MIN = "Password must be at least 10 characters"
 PASSWORD_LETTER = "Password must include a letter"
 PASSWORD_DIGIT = "Password must include a number"
+PASSWORD_COMPLEXITY = (
+    "Password must be at least 10 characters and include at least 3 of: "
+    "lowercase letter, uppercase letter, number, symbol"
+)
+
+
+def validate_strong_password(v: str) -> str:
+    if not v or len(v) < 10:
+        raise ValueError(PASSWORD_MIN)
+    categories = (
+        bool(re.search(r"[a-z]", v)),
+        bool(re.search(r"[A-Z]", v)),
+        bool(re.search(r"\d", v)),
+        bool(re.search(r"[^A-Za-z0-9]", v)),
+    )
+    if sum(1 for c in categories if c) < 3:
+        raise ValueError(PASSWORD_COMPLEXITY)
+    return v
 
 
 def _lower(v: Optional[str]) -> Optional[str]:
@@ -133,6 +151,18 @@ class LoginIn(BaseModel):
     company_id: Optional[str] = None  # Required for Recruiter / Owner / Admin login
     remember: bool = True
     otp: Optional[str] = None
+    totp: Optional[str] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def populate_totp(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            if not data.get("totp"):
+                if data.get("totp_code"):
+                    data["totp"] = data["totp_code"]
+                elif data.get("mfa_code"):
+                    data["totp"] = data["mfa_code"]
+        return data
 
     @field_validator("email", mode="before")
     @classmethod
@@ -147,8 +177,8 @@ class RegisterIn(BaseModel):
     name: str = Field(min_length=2, max_length=60)
     full_name: Optional[str] = None
     email: EmailStr
-    password: str = Field(min_length=8, max_length=128)
-    role: Optional[str] = "RECRUITER"
+    password: str = Field(min_length=10, max_length=128)
+    role: Optional[str] = "CANDIDATE"
 
     @model_validator(mode="before")
     @classmethod
@@ -176,18 +206,14 @@ class RegisterIn(BaseModel):
     @field_validator("password")
     @classmethod
     def check_password(cls, v: str) -> str:
-        if not re.search(r"[A-Za-z]", v):
-            raise ValueError(PASSWORD_LETTER)
-        if not re.search(r"\d", v):
-            raise ValueError(PASSWORD_DIGIT)
-        return v
+        return validate_strong_password(v)
 
 
 class CandidateRegisterIn(BaseModel):
     name: str = Field(min_length=2, max_length=100)
     email: EmailStr
     phone: str = Field(min_length=5, max_length=30)
-    password: str = Field(min_length=8, max_length=128)
+    password: str = Field(min_length=10, max_length=128)
     skills: str = Field(min_length=1, max_length=500)
     experience: str = Field(min_length=1, max_length=200)
     education: str = Field(min_length=1, max_length=200)
@@ -205,11 +231,7 @@ class CandidateRegisterIn(BaseModel):
     @field_validator("password")
     @classmethod
     def check_password(cls, v: str) -> str:
-        if not re.search(r"[A-Za-z]", v):
-            raise ValueError(PASSWORD_LETTER)
-        if not re.search(r"\d", v):
-            raise ValueError(PASSWORD_DIGIT)
-        return v
+        return validate_strong_password(v)
 
 
     @model_validator(mode="after")
@@ -223,7 +245,7 @@ class RecruiterRegisterIn(BaseModel):
     name: str = Field(min_length=2, max_length=100)
     email: EmailStr
     phone: str = Field(min_length=5, max_length=30)
-    password: str = Field(min_length=8, max_length=128)
+    password: str = Field(min_length=10, max_length=128)
     company_name: str = Field(min_length=2, max_length=150)
     company_id: Optional[str] = None
     designation: str = Field(min_length=2, max_length=100)
@@ -243,11 +265,7 @@ class RecruiterRegisterIn(BaseModel):
     @field_validator("password")
     @classmethod
     def check_password(cls, v: str) -> str:
-        if not re.search(r"[A-Za-z]", v):
-            raise ValueError(PASSWORD_LETTER)
-        if not re.search(r"\d", v):
-            raise ValueError(PASSWORD_DIGIT)
-        return v
+        return validate_strong_password(v)
 
     @model_validator(mode="after")
     def validate_and_normalize_phone(self):

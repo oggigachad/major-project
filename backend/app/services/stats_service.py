@@ -214,6 +214,7 @@ async def get_stats(
     stats: Dict[str, Any] = {
         "scope": scope,
         "company_id": company_id or "",
+        "target_user_id": user_id if scope == "personal" and user_id else "",
         "kpis": {
             "activeJobs": sum(1 for j in jobs if str(j.get("status") or "").upper() == "OPEN"),
             "totalCandidates": len(candidates),

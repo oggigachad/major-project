@@ -77,19 +77,28 @@ def _extract_contextual_text(raw_text: str) -> str:
 def _skill_in_context(skill: str, contextual_lower: str) -> bool:
     aliases = {skill.lower()}
     alias_map = {
+        "python": {"python", "python3", "python 3", "py"},
+        "javascript": {"javascript", "js", "es6", "ecmascript"},
+        "typescript": {"typescript", "ts"},
         "go": {"go", "golang"},
-        "react": {"react", "react.js"},
-        "vue": {"vue", "vue.js"},
-        "postgresql": {"postgresql", "postgres"},
+        "react": {"react", "react.js", "reactjs"},
+        "next.js": {"next.js", "nextjs"},
+        "node.js": {"node.js", "nodejs", "node"},
+        "vue": {"vue", "vue.js", "vuejs"},
+        "postgresql": {"postgresql", "postgres", "psql"},
+        "mongodb": {"mongodb", "mongo"},
         "aws": {"aws", "amazon web services"},
-        "gcp": {"gcp", "google cloud"},
-        "kubernetes": {"kubernetes", "k8s"},
+        "gcp": {"gcp", "google cloud", "google cloud platform"},
+        "azure": {"azure", "microsoft azure"},
+        "kubernetes": {"kubernetes", "k8s", "kube"},
+        "docker": {"docker", "containerization", "containerisation", "containers", "containerized"},
         "rails": {"rails", "ruby on rails"},
-        "rest": {"rest", "restful apis", "rest api", "rest apis"},
+        "rest": {"rest", "restful apis", "rest api", "rest apis", "restful"},
+        "ci/cd": {"ci/cd", "cicd", "continuous integration", "continuous delivery"},
     }
     aliases |= alias_map.get(skill.lower(), set())
     for a in aliases:
-        pat = rf"(?<![a-zA-Z0-9_#+]){re.escape(a)}(?![a-zA-Z0-9_#+])"
+        pat = rf"(?<![a-zA-Z0-9_#+]){re.escape(a)}(?:\d+(?:\.\d+)*)?(?![a-zA-Z0-9_#+])"
         if re.search(pat, contextual_lower):
             return True
     return False
@@ -101,44 +110,55 @@ def calculate_skill_match(
     preferred_skills: List[str],
     candidate_raw_text: str = "",
 ) -> Dict[str, Any]:
-    """Calculate skill overlap scores, weighting bare skills-list mentions much lower than contextual usage."""
-    cand_set = {s.lower() for s in candidate_skills}
+    """Calculate skill overlap scores.
+    Skills listed in a SKILLS section but not in experience/project bullets are reported as
+    `unverified_skills` with partial credit, rather than `missing_skills` (fixes D7)."""
+    from app.services.evalix_screening.profile_parser import _normalize_skill
+
+    cand_set = {_normalize_skill(s).lower() for s in candidate_skills} | {s.lower() for s in candidate_skills}
     has_raw_text = bool(candidate_raw_text and len(candidate_raw_text.strip()) >= 40)
     contextual_lower = _extract_contextual_text(candidate_raw_text).lower() if has_raw_text else ""
 
-    BARE_LIST_WEIGHT = 0.15
+    BARE_LIST_WEIGHT = 0.35
 
     matched_required: List[str] = []
+    unverified_required: List[str] = []
     missing_required: List[str] = []
     req_weighted_sum = 0.0
 
     for s in required_skills:
-        if s.lower() in cand_set:
-            if not has_raw_text or _skill_in_context(s, contextual_lower):
+        norm_s = _normalize_skill(s).lower()
+        if s.lower() in cand_set or norm_s in cand_set:
+            if not has_raw_text or _skill_in_context(s, contextual_lower) or _skill_in_context(_normalize_skill(s), contextual_lower):
                 matched_required.append(s)
                 req_weighted_sum += 1.0
             else:
                 req_weighted_sum += BARE_LIST_WEIGHT
-                missing_required.append(s)
+                unverified_required.append(s)
+                matched_required.append(s)
         else:
             missing_required.append(s)
 
     matched_preferred: List[str] = []
+    unverified_preferred: List[str] = []
     missing_preferred: List[str] = []
     pref_weighted_sum = 0.0
 
     for s in preferred_skills:
-        if s.lower() in cand_set:
-            if not has_raw_text or _skill_in_context(s, contextual_lower):
+        norm_s = _normalize_skill(s).lower()
+        if s.lower() in cand_set or norm_s in cand_set:
+            if not has_raw_text or _skill_in_context(s, contextual_lower) or _skill_in_context(_normalize_skill(s), contextual_lower):
                 matched_preferred.append(s)
                 pref_weighted_sum += 1.0
             else:
                 pref_weighted_sum += BARE_LIST_WEIGHT
-                missing_preferred.append(s)
+                unverified_preferred.append(s)
+                matched_preferred.append(s)
         else:
             missing_preferred.append(s)
 
     matched_all = matched_required + [s for s in matched_preferred if s not in matched_required]
+    unverified_all = unverified_required + [s for s in unverified_preferred if s not in unverified_required]
     missing_all = missing_required + [s for s in missing_preferred if s not in missing_required]
 
     req_ratio = req_weighted_sum / max(1, len(required_skills))
@@ -150,10 +170,13 @@ def calculate_skill_match(
     return {
         "skill_score": skill_score,
         "matched_skills": matched_all,
+        "unverified_skills": unverified_all,
         "missing_skills": missing_all,
         "matched_required": matched_required,
+        "unverified_required": unverified_required,
         "missing_required": missing_required,
         "matched_preferred": matched_preferred,
+        "unverified_preferred": unverified_preferred,
         "missing_preferred": missing_preferred,
         "required_ratio": round(req_ratio * 100),
         "preferred_ratio": round(pref_ratio * 100),
@@ -280,6 +303,8 @@ def match_candidate_to_job(
         qualification_gaps.append(edu_res["gap"])
     for missing_crit in skill_res["missing_required"][:3]:
         qualification_gaps.append(f"Missing core required skill: {missing_crit}")
+    for unver_crit in skill_res.get("unverified_required", [])[:3]:
+        qualification_gaps.append(f"Unverified skill (listed but not demonstrated in experience): {unver_crit}")
 
     # 6. Overall Composite Score
     overall = (
@@ -296,7 +321,7 @@ def match_candidate_to_job(
     overall_score = max(15, min(100, round(overall)))
 
     # Allow full 100% match when all required skills and criteria are fully satisfied
-    if len(skill_res["missing_required"]) == 0 and not exp_res["gap"] and not edu_res["gap"] and skill_res["skill_score"] >= 95 and semantic_score >= 90:
+    if len(skill_res["missing_required"]) == 0 and not skill_res.get("unverified_required") and not exp_res["gap"] and not edu_res["gap"] and skill_res["skill_score"] >= 95 and semantic_score >= 90:
         overall_score = 100
 
     return {
@@ -308,6 +333,7 @@ def match_candidate_to_job(
         "education_score": edu_res["education_score"],
         "semantic_score": semantic_score,
         "matched_skills": skill_res["matched_skills"],
+        "unverified_skills": skill_res.get("unverified_skills", []),
         "missing_skills": skill_res["missing_skills"],
         "qualification_gaps": qualification_gaps,
         "required_match_pct": skill_res["required_ratio"],

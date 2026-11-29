@@ -52,7 +52,7 @@ const WORDMARK = "EvalixAI";
 
 export function Footer() {
   return (
-    <footer className="bg-[#1c1a14] pt-16 text-[#8a8578]">
+    <footer className="bg-[#1c1a14] pt-16 text-[#a8a293]">
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
         <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-5">
           {/* Brand block */}

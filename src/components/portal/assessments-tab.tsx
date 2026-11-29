@@ -54,7 +54,7 @@ export function AssessmentsTab({ profile }: { profile: PortalProfile | null }) {
                       ? "bg-[#6f7c3d] text-white"
                       : isAssigned
                       ? "bg-[#fbeeed] text-[#932724]"
-                      : "bg-[#eeece1] text-[#8a8578]"
+                      : "bg-[#eeece1] text-[#6b665b]"
                   )}
                 >
                   {isCompleted
@@ -85,7 +85,7 @@ export function AssessmentsTab({ profile }: { profile: PortalProfile | null }) {
 
         {!isAssigned && (
           <div className="mt-6 flex items-start gap-3 rounded-2xl border border-dashed border-[#d9d5c3] bg-[#faf8ef] p-4 text-[13.5px] text-[#55524a]">
-            <AlertCircle className="size-5 shrink-0 text-[#8a8578]" />
+            <AlertCircle className="size-5 shrink-0 text-[#6b665b]" />
             <p>
               Your recruiter will issue this evaluation round once your resume is approved.
             </p>
@@ -96,7 +96,7 @@ export function AssessmentsTab({ profile }: { profile: PortalProfile | null }) {
         {isAssigned && (
           <div className="mt-6 grid grid-cols-2 gap-3 border-t border-[#e5e2d2] pt-6 sm:grid-cols-4">
             <div className="rounded-2xl border border-[#e5e2d2] bg-[#faf8ef] p-3.5">
-              <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#8a8578]">
+              <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#6b665b]">
                 <Clock className="size-3.5" /> Duration
               </span>
               <p className="mt-1 font-serif-display text-[18px] font-bold text-[#1d1b15]">
@@ -105,7 +105,7 @@ export function AssessmentsTab({ profile }: { profile: PortalProfile | null }) {
             </div>
 
             <div className="rounded-2xl border border-[#e5e2d2] bg-[#faf8ef] p-3.5">
-              <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#8a8578]">
+              <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#6b665b]">
                 <ShieldCheck className="size-3.5" /> Proctoring
               </span>
               <p className="mt-1 font-serif-display text-[18px] font-bold text-[#1d1b15]">
@@ -114,7 +114,7 @@ export function AssessmentsTab({ profile }: { profile: PortalProfile | null }) {
             </div>
 
             <div className="rounded-2xl border border-[#e5e2d2] bg-[#faf8ef] p-3.5">
-              <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#8a8578]">
+              <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#6b665b]">
                 <Code2 className="size-3.5" /> Evaluation
               </span>
               <p className="mt-1 font-serif-display text-[18px] font-bold text-[#1d1b15]">
@@ -123,7 +123,7 @@ export function AssessmentsTab({ profile }: { profile: PortalProfile | null }) {
             </div>
 
             <div className="rounded-2xl border border-[#e5e2d2] bg-[#faf8ef] p-3.5">
-              <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#8a8578]">
+              <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#6b665b]">
                 <FileCheck className="size-3.5" /> Result
               </span>
               <p className="mt-1 font-serif-display text-[18px] font-bold text-[#1d1b15]">
@@ -149,11 +149,11 @@ export function AssessmentsTab({ profile }: { profile: PortalProfile | null }) {
 
           <div className="mt-6 flex flex-wrap items-center gap-6 rounded-2xl border border-[#e5e2d2] bg-[#faf8ef] p-6">
             <div>
-              <p className="text-[12px] font-semibold uppercase tracking-wider text-[#8a8578]">
+              <p className="text-[12px] font-semibold uppercase tracking-wider text-[#6b665b]">
                 Total Assessment Score
               </p>
               <p className="font-serif-display text-[36px] font-bold text-[#6f7c3d]">
-                {score} <span className="text-[18px] font-normal text-[#8a8578]">/ 100</span>
+                {score} <span className="text-[18px] font-normal text-[#6b665b]">/ 100</span>
               </p>
             </div>
             <div className="h-12 w-px bg-[#e5e2d2] hidden sm:block" />
@@ -169,7 +169,7 @@ export function AssessmentsTab({ profile }: { profile: PortalProfile | null }) {
         <h3 className="font-serif-display text-[20px] text-[#1d1b15]">
           Assessment Environment Checklist
         </h3>
-        <p className="mt-1 text-[13.5px] text-[#8a8578]">
+        <p className="mt-1 text-[13.5px] text-[#6b665b]">
           Review these prerequisites before opening your evaluation round.
         </p>
 
@@ -227,7 +227,7 @@ export function AssessmentsTab({ profile }: { profile: PortalProfile | null }) {
       {/* When not assigned yet */}
       {!isAssigned && (
         <section className="rounded-3xl border border-[#e5e2d2] bg-[#fffdf7] p-8 text-center shadow-sm">
-          <HelpCircle className="mx-auto size-10 text-[#8a8578]" />
+          <HelpCircle className="mx-auto size-10 text-[#6b665b]" />
           <h3 className="mt-3 font-serif-display text-[20px] text-[#1d1b15]">
             No Assessment Assigned Yet
           </h3>

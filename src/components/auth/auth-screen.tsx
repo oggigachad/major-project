@@ -242,7 +242,7 @@ function FormPanel({
                   />
                 ) : (
                   <Info
-                    className="mt-0.5 size-4 shrink-0 text-[#8a8578]"
+                    className="mt-0.5 size-4 shrink-0 text-[#6b665b]"
                     aria-hidden
                   />
                 )}

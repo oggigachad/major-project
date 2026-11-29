@@ -2,12 +2,15 @@
 the server-owned stage state machine (advance / reject / restore)."""
 
 from datetime import datetime, timezone
+import hashlib
+import os
 import re
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 import uuid
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from fastapi.responses import JSONResponse as Resp
+from pydantic import BaseModel, Field
 
 from app.services.evalix_screening.extractor import extract_resume_text
 from app.services.evalix_screening.profile_parser import parse_job_profile, parse_resume_profile
@@ -22,6 +25,7 @@ from app.core.config import get_settings
 from app.core.guards import ApiError, origin_allowed
 from app.core.rate_limit import parse_rule, rate_limit
 from app.core.tenancy import (
+    assert_can_mutate,
     assert_candidate_in_company,
     assert_job_in_company,
     resolve_candidate_company,
@@ -38,7 +42,7 @@ from app.schemas.requests import (
     StageActionIn,
 )
 from app.serializers import serialize_candidate
-from app.services import auth_service
+from app.services import auth_service, mailer
 from app.services.pipeline import notify_recruiters, publish_candidate, utcnow
 from app.services.stats_service import get_stats, invalidate_stats_cache
 
@@ -56,6 +60,54 @@ def _require_recruiter(claims: Dict[str, Any]) -> None:
 
 
 
+async def _send_stage_transition_email(
+    db, candidate: Dict[str, Any], new_stage: str, company_name: str = "EvalixAI"
+) -> None:
+    """Email candidate on stage transition (advance, reject, offer, hired, restore — FR-6.4)."""
+    cand_email = (candidate.get("email") or "").strip()
+    if not cand_email:
+        return
+    st_upper = (new_stage or "").upper()
+    cand_name = candidate.get("name") or "Candidate"
+    role_title = candidate.get("role") or "the position"
+    comp = candidate.get("company_name") or company_name or "EvalixAI"
+
+    if st_upper == "REJECTED":
+        subject = f"Update on your application for {role_title} at {comp}"
+        body = (
+            f"Hello {cand_name},\n\n"
+            f"Thank you for interviewing for the {role_title} position at {comp}. "
+            "After careful review, we have decided not to move forward with your application at this stage.\n\n"
+            f"Best regards,\n{comp} Hiring Team"
+        )
+    elif st_upper == "OFFER":
+        subject = f"Congratulations! Offer stage for {role_title} at {comp}"
+        body = (
+            f"Hello {cand_name},\n\n"
+            f"We are pleased to inform you that your application for {role_title} at {comp} has advanced to the Offer stage!\n\n"
+            f"Best regards,\n{comp} Hiring Team"
+        )
+    elif st_upper == "HIRED":
+        subject = f"Welcome aboard! You have been hired for {role_title} at {comp}"
+        body = (
+            f"Hello {cand_name},\n\n"
+            f"Congratulations! Your status for {role_title} at {comp} has been updated to Hired.\n\n"
+            f"Best regards,\n{comp} Hiring Team"
+        )
+    else:
+        subject = f"Your application for {role_title} advanced to {st_upper.title()}"
+        body = (
+            f"Hello {cand_name},\n\n"
+            f"Good news! Your application for {role_title} at {comp} has moved to the {st_upper.title()} stage.\n\n"
+            f"Best regards,\n{comp} Hiring Team"
+        )
+
+    try:
+        await mailer.send_email(cand_email, subject, body)
+    except Exception:
+        pass
+
+
 @router.get("")
 async def list_candidates(
     request: Request,
@@ -64,6 +116,9 @@ async def list_candidates(
     sort: str = Query(default="match"),
     job_id: str = Query(default="", max_length=80),
     min_score: int = Query(default=0, ge=0, le=100),
+    min_experience: Optional[float] = Query(default=None, ge=0, le=60),
+    max_experience: Optional[float] = Query(default=None, ge=0, le=60),
+    experience: Optional[float] = Query(default=None, ge=0, le=60),
     skill: str = Query(default="", max_length=60),
     location: str = Query(default="", max_length=80),
     scope: str = Query(default="personal", max_length=20),
@@ -85,15 +140,12 @@ async def list_candidates(
     staff = await staff_company(db, claims)
     user_id = staff["user_id"]
     comp_id = staff["company_id"]
-    comp_domain = staff["company_domain"]
 
     if str(scope).lower() == "company":
-        # Company Data scope: all candidates belonging to the recruiter's company
+        # Company Data scope: all candidates belonging to the recruiter's company (strictly by company_id)
         comp_or: list = [{"company_id": comp_id}]
-        if comp_domain:
-            comp_or.append({"company_domain": comp_domain})
         company_job_slugs = [
-            j["slug"] async for j in db.jobs.find({"$or": comp_or}, {"slug": 1})
+            j["slug"] async for j in db.jobs.find({"company_id": comp_id}, {"slug": 1})
         ]
         if company_job_slugs:
             comp_or.append({"job_id": {"$in": company_job_slugs}})
@@ -119,6 +171,11 @@ async def list_candidates(
         query["job_id"] = job_id
     if min_score:
         query["match"] = {"$gte": min_score}
+    eff_min_exp = min_experience if min_experience is not None else experience
+    if eff_min_exp is not None:
+        clauses.append({"parsed_profile.years_experience": {"$gte": float(eff_min_exp)}})
+    if max_experience is not None:
+        clauses.append({"parsed_profile.years_experience": {"$lte": float(max_experience)}})
     if search.strip():
         rx = re.compile(re.escape(search.strip()), re.IGNORECASE)
         clauses.append({"$or": [{"name": rx}, {"role": rx}, {"email": rx}]})
@@ -432,14 +489,8 @@ async def get_candidate_detail(slug: str, request: Request, claims: Dict[str, An
     else:
         staff = await assert_candidate_in_company(db, candidate, claims)
         comp_id = staff["company_id"]
-        comp_domain = staff["company_domain"]
-        job_or: list = [{"company_id": comp_id}]
-        if comp_domain:
-            job_or.append({"company_domain": comp_domain})
-        company_job_slugs = [j["slug"] async for j in db.jobs.find({"$or": job_or}, {"slug": 1})]
+        company_job_slugs = [j["slug"] async for j in db.jobs.find({"company_id": comp_id}, {"slug": 1})]
         comp_or: list = [{"company_id": comp_id}]
-        if comp_domain:
-            comp_or.append({"company_domain": comp_domain})
         if company_job_slugs:
             comp_or.append({"job_id": {"$in": company_job_slugs}})
         cross_filter = {"$and": [cross_filter, {"$or": comp_or}]}
@@ -455,14 +506,105 @@ async def get_candidate_detail(slug: str, request: Request, claims: Dict[str, An
     )
     cross_applications = [c async for c in cross_apps_cursor]
 
+    notes_cursor = db.candidate_notes.find(
+        {"candidate_id": candidate["slug"]}, {"_id": 0}
+    ).sort("created_at", -1)
+    notes = [n async for n in notes_cursor]
+
     return {
         "candidate": {
             **serialize_candidate(candidate),
             "crossApplications": cross_applications,
+            "notes": notes,
         },
         "screening": screening,
         "cross_applications": cross_applications,
+        "notes": notes,
     }
+
+
+class CandidateNoteIn(BaseModel):
+    kind: str = Field(default="comment", max_length=30)  # "comment" | "scorecard"
+    text: Optional[str] = Field(default="", max_length=4000)
+    comment: Optional[str] = Field(default=None, max_length=4000)
+    notes: Optional[str] = Field(default=None, max_length=4000)
+    ratings: Optional[Dict[str, Any]] = None
+    scores: Optional[Dict[str, Any]] = None
+    overall_score: Optional[int] = Field(default=None, ge=0, le=100)
+    score: Optional[int] = Field(default=None, ge=0, le=100)
+    recommendation: Optional[str] = Field(default=None, max_length=120)
+    verdict: Optional[str] = Field(default=None, max_length=120)
+
+
+@router.get("/{slug}/notes")
+@router.get("/{slug}/comments")
+@router.get("/{slug}/scorecards")
+async def list_candidate_notes(slug: str, request: Request, claims: Dict[str, Any] = Depends(get_payload)):
+    """List hiring-team comments and human scorecards for a candidate (FR-6.5)."""
+    _require_recruiter(claims)
+    db = db_from(request)
+    cand = await db.candidates.find_one({"slug": slug})
+    if not cand:
+        raise ApiError(404, "Candidate not found")
+    staff = await assert_candidate_in_company(db, cand, claims)
+    rows = [
+        n
+        async for n in db.candidate_notes.find(
+            {"candidate_id": cand["slug"], "company_id": staff["company_id"]}, {"_id": 0}
+        ).sort("created_at", -1)
+    ]
+    return {"notes": rows, "comments": rows, "scorecards": [r for r in rows if r.get("kind") == "scorecard"], "total": len(rows)}
+
+
+@router.post("/{slug}/notes", status_code=201)
+@router.post("/{slug}/comments", status_code=201)
+@router.post("/{slug}/scorecards", status_code=201)
+async def add_candidate_note(
+    slug: str,
+    body: CandidateNoteIn,
+    request: Request,
+    claims: Dict[str, Any] = Depends(get_payload),
+):
+    """Add a hiring-team comment or human evaluation scorecard on a candidate (FR-6.5)."""
+    _require_recruiter(claims)
+    if not origin_allowed(request):
+        raise ApiError(403, "Cross-origin request rejected")
+    db = db_from(request)
+    cand = await db.candidates.find_one({"slug": slug})
+    if not cand:
+        raise ApiError(404, "Candidate not found")
+    staff = await assert_candidate_in_company(db, cand, claims)
+    author = await db.users.find_one({"id": staff["user_id"]}, {"name": 1, "email": 1, "org_role": 1}) or {}
+
+    text_val = (body.text or body.comment or body.notes or "").strip()
+    ratings_val = body.ratings or body.scores or {}
+    rec_val = (body.recommendation or body.verdict or "").strip() or None
+    score_val = body.overall_score if body.overall_score is not None else body.score
+    kind_val = "scorecard" if (body.kind.lower() == "scorecard" or ratings_val or rec_val or score_val is not None or request.url.path.endswith("/scorecards")) else "comment"
+
+    if not text_val and not ratings_val and rec_val is None and score_val is None:
+        raise ApiError(422, "Provide comment text or scorecard ratings")
+
+    now = utcnow()
+    note_doc = {
+        "id": f"note-{uuid.uuid4().hex[:8]}",
+        "note_id": f"note-{uuid.uuid4().hex[:8]}",
+        "candidate_id": cand["slug"],
+        "company_id": staff["company_id"],
+        "author_id": staff["user_id"],
+        "author_name": author.get("name") or claims.get("name") or "Hiring Team Member",
+        "author_email": author.get("email") or claims.get("email") or "",
+        "author_role": staff.get("org_role") or "RECRUITER",
+        "kind": kind_val,
+        "text": text_val,
+        "comment": text_val,
+        "ratings": ratings_val,
+        "overall_score": score_val,
+        "recommendation": rec_val,
+        "created_at": now.isoformat(),
+    }
+    await db.candidate_notes.insert_one(dict(note_doc))
+    return {"status": "ok", "note": note_doc, "comment": note_doc, "scorecard": note_doc}
 
 
 @router.delete("/{slug}")
@@ -479,6 +621,7 @@ async def erase_candidate(slug: str, request: Request, claims: Dict[str, Any] = 
     if not cand:
         raise ApiError(404, "Candidate not found")
     staff = await assert_candidate_in_company(db, cand, claims)
+    assert_can_mutate(staff)
 
     minio = getattr(request.app.state, "minio", None)
     assessment_ids = [a["assessment_id"] async for a in db.assessments.find({"candidate_id": slug}, {"assessment_id": 1})]
@@ -568,7 +711,7 @@ async def screen_candidate_on_demand(
         raise ApiError(409, "Assign this candidate to a job before screening.", code="NO_JOB")
     await assert_job_in_company(db, job_doc, claims)
 
-    if not candidate.get("resume_url") and not candidate.get("summary"):
+    if not candidate.get("resume_url") and not candidate.get("resume_text") and not candidate.get("summary") and not candidate.get("parsed_profile"):
         raise ApiError(400, "Candidate has not submitted a resume document yet.", code="NO_RESUME")
 
     qdrant = getattr(request.app.state, "qdrant", None)
@@ -627,6 +770,7 @@ async def toggle_shortlist(slug: str, body: ShortlistIn, request: Request,
     if not candidate:
         raise ApiError(404, "Candidate not found")
     staff = await assert_candidate_in_company(db, candidate, claims)
+    assert_can_mutate(staff)
 
     await db.candidates.update_one(
         {"slug": candidate["slug"]}, {"$set": {"shortlisted": body.shortlisted}}
@@ -676,6 +820,7 @@ async def stage_action(slug: str, body: StageActionIn, request: Request,
     if not candidate:
         raise ApiError(404, "Candidate not found")
     staff = await assert_candidate_in_company(db, candidate, claims)
+    assert_can_mutate(staff)
     cand_slug = candidate["slug"]
 
     stage = candidate.get("stage", "SCREENING")
@@ -735,6 +880,7 @@ async def stage_action(slug: str, body: StageActionIn, request: Request,
     updated = await db.candidates.find_one({"slug": cand_slug})
     if updated:
         new_st = str(updated.get("stage") or "").upper()
+        await _send_stage_transition_email(db, updated, new_st)
         if new_st == "ASSESSMENT":
             try:
                 from app.api.v1.assessments import ensure_candidate_assessment
@@ -797,6 +943,7 @@ async def patch_candidate_stage(
     if not candidate:
         raise ApiError(404, "Candidate not found")
     staff = await assert_candidate_in_company(db, candidate, claims)
+    assert_can_mutate(staff)
 
     new_stage = body.stage
     old_stage = candidate.get("stage", "SCREENING")
@@ -812,6 +959,7 @@ async def patch_candidate_stage(
     await invalidate_stats_cache(redis)
     updated = await db.candidates.find_one({"_id": candidate["_id"]})
     if updated:
+        await _send_stage_transition_email(db, updated, new_stage)
         if new_stage == "ASSESSMENT":
             try:
                 from app.api.v1.assessments import ensure_candidate_assessment
@@ -1223,6 +1371,55 @@ async def upload_candidate_resume(
     slug = f"c-{uuid.uuid4().hex[:8]}"
     matching["candidate_id"] = slug
 
+    # FR-1.6: Content hash deduplication per company across different emails or jobs
+    norm_resume_for_hash = re.sub(r"\s+", " ", raw_text.strip().lower())
+    resume_hash = hashlib.sha256(norm_resume_for_hash.encode("utf-8")).hexdigest()
+    prior_same_resume = await db.candidates.find_one(
+        {"company_id": job_comp_id, "resume_hash": resume_hash},
+        {"slug": 1, "email": 1, "name": 1, "job_id": 1},
+    )
+    duplicate_of = prior_same_resume["slug"] if prior_same_resume else None
+
+    # D1: Persist uploaded resume file to local uploads directory & MinIO so re-screening never loses it
+    safe_fname = re.sub(r"[^A-Za-z0-9._-]", "_", filename) or "resume.pdf"
+    rel_key = f"resumes/{job_comp_id or 'org'}/{slug}-{safe_fname}"
+    local_upload_root = os.path.abspath(
+        os.path.join(os.path.dirname(__file__), "..", "..", "..", "data", "uploads")
+    )
+    local_file_path = os.path.join(local_upload_root, rel_key)
+    try:
+        os.makedirs(os.path.dirname(local_file_path), exist_ok=True)
+        with open(local_file_path, "wb") as out_f:
+            out_f.write(content)
+    except Exception:
+        pass
+
+    minio_client = getattr(request.app.state, "minio", None)
+    if minio_client is not None:
+        try:
+            import io as _io
+            minio_client.put_object(
+                settings.minio_bucket,
+                rel_key,
+                _io.BytesIO(content),
+                length=len(content),
+                content_type=file.content_type or "application/pdf",
+            )
+        except Exception:
+            pass
+    stored_resume_url = f"/uploads/{rel_key}"
+
+    # FR-6.3: Automatic stage progression when job.cutoffs.resume is satisfied
+    initial_stage = "SCREENING"
+    job_cutoffs = target_job.get("cutoffs") or {}
+    if job_cutoffs.get("resume") is not None:
+        try:
+            rc_val = int(job_cutoffs["resume"])
+            if matching["overall_score"] >= rc_val:
+                initial_stage = "ASSESSMENT"
+        except Exception:
+            pass
+
     # 6. Build Candidate Document
     doc = {
         "slug": slug,
@@ -1230,6 +1427,7 @@ async def upload_candidate_resume(
         "created_by_id": str(claims["sub"]),
         "name": cand_name,
         "email": cand_email,
+        "phone": cand_profile.get("phone") if isinstance(cand_profile, dict) else None,
         "role": cand_role,
         "job_id": resolved_job_id,
         "company_id": job_comp_id,
@@ -1237,7 +1435,7 @@ async def upload_candidate_resume(
         "company_domain": target_job.get("company_domain") or "",
         "company_logo_url": target_job.get("company_logo_url") or "",
         "location": (cand_profile.get("location") or "") if isinstance(cand_profile, dict) else "",
-        "stage": "SCREENING",
+        "stage": initial_stage,
         "match": matching["overall_score"],
         "resume_score": llm_eval["score"],
         "assessment_score": 0,
@@ -1247,8 +1445,16 @@ async def upload_candidate_resume(
         "shortlisted": False,
         "summary": llm_eval["reasoning"],
         "matched": matching["matched_skills"],
+        "unverified_skills": matching.get("unverified_skills", []),
         "missing": matching["missing_skills"],
         "parsed_profile": cand_profile,
+        "resume_url": stored_resume_url,
+        "resume_key": rel_key,
+        "resume_text": raw_text[:100_000],
+        "resume_hash": resume_hash,
+        "duplicate_of": duplicate_of,
+        "is_duplicate": bool(duplicate_of),
+        "resume_locked": True,
         "assessment_sections": [],
         "interview": None,
         "task": None,
@@ -1257,6 +1463,21 @@ async def upload_candidate_resume(
     }
 
     await db.candidates.insert_one(doc)
+    if initial_stage == "ASSESSMENT":
+        await db.score_audit.insert_one({
+            "candidate_id": slug,
+            "kind": "auto_stage_move",
+            "from_stage": "SCREENING",
+            "to_stage": "ASSESSMENT",
+            "score": matching["overall_score"],
+            "cutoff": job_cutoffs.get("resume"),
+            "at": now,
+        })
+        try:
+            from app.api.v1.assessments import ensure_candidate_assessment
+            await ensure_candidate_assessment(db, redis, doc, created_by=str(claims["sub"]))
+        except Exception:
+            pass
 
     # 7. Persist Screening Result (Step 8)
     screening_record = {
@@ -1271,6 +1492,7 @@ async def upload_candidate_resume(
         "education_score": matching["education_score"],
         "semantic_score": matching["semantic_score"],
         "matched_skills": matching["matched_skills"],
+        "unverified_skills": matching.get("unverified_skills", []),
         "missing_skills": matching["missing_skills"],
         "qualification_gaps": matching["qualification_gaps"],
         "recommendation": llm_eval["recommendation"],
@@ -1278,6 +1500,8 @@ async def upload_candidate_resume(
         "strengths": llm_eval["strengths"],
         "concerns": llm_eval["concerns"],
         "missing_requirements": llm_eval["missing_requirements"],
+        "duplicate_of": duplicate_of,
+        "is_duplicate": bool(duplicate_of),
         "model_provider": llm_eval.get("provider", "evalix"),
         "screening_timestamp": now.isoformat(),
         "status": "completed",
@@ -1306,6 +1530,8 @@ async def upload_candidate_resume(
     return {
         "candidate": ser_cand,
         "screening": screening_record,
+        "duplicate_of": duplicate_of,
+        "is_duplicate": bool(duplicate_of),
         "format": detected_fmt,
     }
 

@@ -166,7 +166,7 @@ function SandboxVisual() {
         <span className="inline-flex items-center gap-1.5 rounded-full bg-[#6f7c3d] px-3 py-1.5 text-[12px] font-medium text-white">
           <Play className="size-3" /> Run tests
         </span>
-        <span className="text-[12px] text-[#8a8578]">
+        <span className="text-[12px] text-[#6b665b]">
           Passed in 1.2s · auto-graded
         </span>
       </div>

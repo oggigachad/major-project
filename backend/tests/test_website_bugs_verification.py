@@ -225,7 +225,7 @@ def test_static_ssrf_and_sandbox_restrictions():
     assert not is_safe_public_url("http://169.254.169.254/latest/meta-data/")
     assert not is_safe_public_url("http://localhost:8000/api/v1/health")
     assert _check_code_safety("import pathlib\nprint(pathlib.Path('/etc/passwd').read_text())", "python") is not None
-    assert _check_code_safety("const fs = require('fs');", "javascript") is not None
+    assert _check_code_safety("const cp = require('child_process');", "javascript") is not None
 
 
 if __name__ == "__main__":

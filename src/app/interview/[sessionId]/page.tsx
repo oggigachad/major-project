@@ -1146,7 +1146,7 @@ export default function InterviewRoomPage({
                 <div className="flex items-center gap-4">
                   <ScoreRing value={sc.overall_score} size={68} stroke={6} />
                   <div>
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8a8578]">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[#6b665b]">
                       Overall Readiness Score
                     </span>
                     <p className="font-serif-display text-[22px] font-semibold text-[#1d1b15]">
@@ -1779,7 +1779,7 @@ export default function InterviewRoomPage({
             <span className="text-[12px] font-semibold uppercase tracking-wider text-[#55524a]">
               Real-Time Call Transcript &amp; Captions
             </span>
-            <span className="text-[11.5px] text-[#8a8578]">
+            <span className="text-[11.5px] text-[#6b665b]">
               {session.transcript.length} {session.transcript.length === 1 ? "turn" : "turns"}
             </span>
           </div>

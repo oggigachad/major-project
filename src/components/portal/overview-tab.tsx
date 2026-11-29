@@ -152,14 +152,14 @@ export function OverviewTab({
             )}
             <span>· Applied {candidate.appliedAt}</span>
           </div>
-          <p className="mt-0.5 text-[12.5px] text-[#8a8578]">{candidate.email}</p>
+          <p className="mt-0.5 text-[12.5px] text-[#6b665b]">{candidate.email}</p>
         </div>
 
         {candidate.scores.resume > 0 ? (
           <div className="flex items-center gap-4 rounded-2xl border border-[#e5e2d2] bg-[#faf8ef] p-4">
             <ScoreRing value={candidate.match || candidate.scores.resume} size={56} stroke={4.5} />
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8a8578]">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6b665b]">
                 Role Match
               </p>
               <p className="font-serif-display text-[22px] font-bold text-[#1d1b15]">
@@ -174,7 +174,7 @@ export function OverviewTab({
             </span>
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wider text-[#a15b48]">Awaiting Resume</p>
-              <p className="text-[12px] text-[#8a8578]">Upload in Profile tab to begin automated AI screening</p>
+              <p className="text-[12px] text-[#6b665b]">Upload in Profile tab to begin automated AI screening</p>
             </div>
           </div>
         )}
@@ -263,7 +263,7 @@ export function OverviewTab({
         <div className="mb-6 flex flex-wrap items-center justify-between gap-2 border-b border-[#e5e2d2] pb-5">
           <div>
             <h3 className="font-serif-display text-[20px]">Application Milestones</h3>
-            <p className="text-[13px] text-[#8a8578]">
+            <p className="text-[13px] text-[#6b665b]">
               Stages update automatically when your recruiter reviews your profile or issues links.
             </p>
           </div>
@@ -285,7 +285,7 @@ export function OverviewTab({
                       ? "border-[#6f7c3d] bg-[#6f7c3d] text-white"
                       : here
                       ? "border-[#6f7c3d] bg-[#fffdf7] text-[#6f7c3d] ring-4 ring-[#dde0b8]/60"
-                      : "border-[#e5e2d2] bg-[#fffdf7] text-[#8a8578]"
+                      : "border-[#e5e2d2] bg-[#fffdf7] text-[#6b665b]"
                   )}
                 >
                   {done ? <Check className="size-4" aria-hidden /> : idx + 1}
@@ -317,7 +317,7 @@ export function OverviewTab({
                     "rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
                     candidate.scores.resume > 0
                       ? "bg-[#dde0b8] text-[#454e1e]"
-                      : "bg-[#f4f2ea] text-[#8a8578]"
+                      : "bg-[#f4f2ea] text-[#6b665b]"
                   )}
                 >
                   {candidate.scores.resume > 0 ? `${candidate.scores.resume}% Match` : "Awaiting Resume"}
@@ -384,7 +384,7 @@ export function OverviewTab({
                       ? "bg-[#dde0b8] text-[#454e1e]"
                       : hasAssessment
                       ? "bg-[#6f7c3d] text-white"
-                      : "bg-[#eeece1] text-[#8a8578]"
+                      : "bg-[#eeece1] text-[#6b665b]"
                   )}
                 >
                   {rejected
@@ -449,7 +449,7 @@ export function OverviewTab({
                       ? "bg-[#dde0b8] text-[#454e1e]"
                       : hasInterview
                       ? "bg-[#6f7c3d] text-white"
-                      : "bg-[#eeece1] text-[#8a8578]"
+                      : "bg-[#eeece1] text-[#6b665b]"
                   )}
                 >
                   {rejected
@@ -507,19 +507,19 @@ export function OverviewTab({
           </p>
           <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="rounded-2xl border border-[#e5e2d2] bg-[#faf8ef] p-4 text-center">
-              <p className="text-[12px] text-[#8a8578]">Technical Mastery</p>
+              <p className="text-[12px] text-[#6b665b]">Technical Mastery</p>
               <p className="font-serif-display text-[24px] font-bold text-[#1d1b15]">
                 {candidate.interviewScorecard.technical_score}/100
               </p>
             </div>
             <div className="rounded-2xl border border-[#e5e2d2] bg-[#faf8ef] p-4 text-center">
-              <p className="text-[12px] text-[#8a8578]">Problem Solving</p>
+              <p className="text-[12px] text-[#6b665b]">Problem Solving</p>
               <p className="font-serif-display text-[24px] font-bold text-[#1d1b15]">
                 {candidate.interviewScorecard.problem_solving_score}/100
               </p>
             </div>
             <div className="rounded-2xl border border-[#e5e2d2] bg-[#faf8ef] p-4 text-center">
-              <p className="text-[12px] text-[#8a8578]">Communication</p>
+              <p className="text-[12px] text-[#6b665b]">Communication</p>
               <p className="font-serif-display text-[24px] font-bold text-[#1d1b15]">
                 {candidate.interviewScorecard.communication_score}/100
               </p>
@@ -534,7 +534,7 @@ export function OverviewTab({
           <button
             type="button"
             onClick={() => setConfirmWithdraw(true)}
-            className="text-[12.5px] font-medium text-[#8a8578] underline underline-offset-2 hover:text-[#932724]"
+            className="text-[12.5px] font-medium text-[#6b665b] underline underline-offset-2 hover:text-[#932724]"
           >
             Withdraw application
           </button>

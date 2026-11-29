@@ -189,7 +189,7 @@ export function ProfileTab({
         <h2 className="font-serif-display text-[22px] font-semibold text-[#1d1b15]">
           Personal Information
         </h2>
-        <p className="mt-1 text-[13.5px] text-[#8a8578]">
+        <p className="mt-1 text-[13.5px] text-[#6b665b]">
           Recruiters use these details for communication, invitation links, and scheduling.
         </p>
 
@@ -199,7 +199,7 @@ export function ProfileTab({
               Full Name
             </label>
             <div className="relative mt-2">
-              <User className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[#8a8578]" />
+              <User className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[#6b665b]" />
               <input
                 type="text"
                 required
@@ -215,7 +215,7 @@ export function ProfileTab({
               Email Address
             </label>
             <div className="relative mt-2">
-              <Mail className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[#8a8578]" />
+              <Mail className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[#6b665b]" />
               <input
                 type="email"
                 disabled
@@ -231,7 +231,7 @@ export function ProfileTab({
               Phone Number
             </label>
             <div className="relative mt-2">
-              <Phone className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[#8a8578]" />
+              <Phone className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[#6b665b]" />
               <input
                 type="tel"
                 value={phone}
@@ -247,7 +247,7 @@ export function ProfileTab({
               Location
             </label>
             <div className="relative mt-2">
-              <MapPin className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[#8a8578]" />
+              <MapPin className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-[#6b665b]" />
               <input
                 type="text"
                 value={location}
@@ -265,7 +265,7 @@ export function ProfileTab({
         <h2 className="font-serif-display text-[22px] font-semibold text-[#1d1b15]">
           Verified Technical Skills
         </h2>
-        <p className="mt-1 text-[13.5px] text-[#8a8578]">
+        <p className="mt-1 text-[13.5px] text-[#6b665b]">
           Add skills and frameworks that match your technical expertise. These power your profile match percentage.
         </p>
 
@@ -288,7 +288,7 @@ export function ProfileTab({
             </span>
           ))}
           {skills.length === 0 && (
-            <p className="text-[13px] text-[#8a8578]">No skills added yet. Type below to add skills.</p>
+            <p className="text-[13px] text-[#6b665b]">No skills added yet. Type below to add skills.</p>
           )}
         </div>
 
@@ -322,7 +322,7 @@ export function ProfileTab({
         <h2 className="font-serif-display text-[22px] font-semibold text-[#1d1b15]">
           Education & Background
         </h2>
-        <p className="mt-1 text-[13.5px] text-[#8a8578]">
+        <p className="mt-1 text-[13.5px] text-[#6b665b]">
           Summarize your degrees, universities, internships, and work history.
         </p>
 
@@ -360,7 +360,7 @@ export function ProfileTab({
         <h2 className="font-serif-display text-[22px] font-semibold text-[#1d1b15]">
           Curriculum Vitae (Resume)
         </h2>
-        <p className="mt-1 text-[13.5px] text-[#8a8578]">
+        <p className="mt-1 text-[13.5px] text-[#6b665b]">
           Your default profile resume is stored in object storage. Note: once a resume is submitted for an active job application, that application&apos;s resume is permanently locked and will not change even if you upload a new default resume here.
         </p>
         {candidate?.resumeUrl && (
@@ -378,7 +378,7 @@ export function ProfileTab({
               <p className="font-medium text-[14px] text-[#1d1b15]">
                 {resumeUrl ? "Resume Attached" : "No resume on file"}
               </p>
-              <p className="text-[12px] text-[#8a8578]">
+              <p className="text-[12px] text-[#6b665b]">
                 {resumeUrl ? "Stored in MinIO/S3 object storage" : "Upload a PDF or DOCX file (max 10MB)"}
               </p>
             </div>

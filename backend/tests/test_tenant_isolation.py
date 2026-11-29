@@ -667,3 +667,98 @@ def test_cindy_autopilot_runs_only_over_caller_company(tenants):
         r_a2 = client.get(f"/api/v1/candidates/{tenants['cand_a2']}", headers=_headers(tenants["tok_a"]))
         assert r_a2.status_code == 200
         assert r_a2.json()["candidate"]["stage"] == "screening"
+
+
+def test_t13_domain_spoof_workspace_cannot_access_target_company(tenants):
+    """T13 regression: Even if a company workspace has the exact same company_domain (e.g. spoofed website)
+    as Company A, different company_id values are strictly isolated across all endpoints."""
+    import asyncio
+
+    tag = tenants["tag"]
+    spoof_comp = f"comp-spoof-{tag}"
+    spoof_uid = f"u-spoof-{tag}"
+    spoof_sid = f"sid-spoof-{tag}"
+    now = datetime.now(timezone.utc)
+
+    async def _seed_spoof():
+        mc = AsyncIOMotorClient(settings.mongodb_url, serverSelectionTimeoutMS=3000, tz_aware=True)
+        db = mc[settings.mongodb_db_name]
+        # Spoof workspace intentionally carries Company A's exact company_domain!
+        await db.users.insert_one({
+            "id": spoof_uid,
+            "email": f"attacker@spoof-{tag}.com",
+            "name": "Spoof Attacker",
+            "role": "RECRUITER",
+            "org_role": "OWNER",
+            "company_id": spoof_comp,
+            "company_name": f"Spoof {tag}",
+            "company_domain": f"alpha-{tag}.io",  # Same domain as Company A!
+            "company_membership_status": "APPROVED",
+            "email_verified": True,
+            "created_at": now,
+            "updated_at": now,
+        })
+        await db.sessions.insert_one({"id": spoof_sid, "user_id": spoof_uid, "revoked_at": None, "created_at": now})
+        mc.close()
+
+    async def _clean_spoof():
+        mc = AsyncIOMotorClient(settings.mongodb_url, serverSelectionTimeoutMS=3000, tz_aware=True)
+        db = mc[settings.mongodb_db_name]
+        await db.users.delete_one({"id": spoof_uid})
+        await db.sessions.delete_one({"id": spoof_sid})
+        mc.close()
+
+    asyncio.run(_seed_spoof())
+    try:
+        tok_spoof = sign_access_token(spoof_uid, spoof_sid, f"attacker@spoof-{tag}.com", "Spoof Attacker", "RECRUITER")
+        h_spoof = _headers(tok_spoof)
+        with TestClient(app) as client:
+            # 1. GET /candidates?scope=company -> 0 Alpha candidates
+            r_list = client.get("/api/v1/candidates?scope=company", headers=h_spoof)
+            assert r_list.status_code == 200
+            listed_slugs = {c["id"] for c in r_list.json()["candidates"]}
+            assert tenants["cand_a1"] not in listed_slugs
+            assert tenants["cand_a2"] not in listed_slugs
+
+            # 2. GET /candidates/{acme_slug} -> 403 CROSS_TENANT_FORBIDDEN
+            r_det = client.get(f"/api/v1/candidates/{tenants['cand_a1']}", headers=h_spoof)
+            assert r_det.status_code == 403
+            assert r_det.json().get("code") == "CROSS_TENANT_FORBIDDEN"
+
+            # 3. PATCH /candidates/{acme_slug} -> 403
+            r_short = client.patch(
+                f"/api/v1/candidates/{tenants['cand_a1']}",
+                json={"shortlisted": True},
+                headers=h_spoof,
+            )
+            assert r_short.status_code == 403
+
+            # 4. GET /analytics/export.csv -> no Alpha candidates
+            r_csv = client.get("/api/v1/analytics/export.csv", headers=h_spoof)
+            assert r_csv.status_code == 200
+            assert "Alpha Backend Engineer" not in r_csv.text
+
+            # 5. GET /jobs?scope=company -> 0 Alpha jobs
+            r_jobs = client.get("/api/v1/jobs?scope=company", headers=h_spoof)
+            assert r_jobs.status_code == 200
+            job_ids = {j["id"] for j in r_jobs.json()["jobs"]}
+            assert tenants["job_a1"] not in job_ids
+    finally:
+        asyncio.run(_clean_spoof())
+
+
+def test_d9_personal_stats_updated_delivered_only_to_owning_teammate(tenants):
+    """D9 regression: Personal-scope stats:updated event carries target_user_id and is only
+    received by the owning recruiter, never overwriting a same-company teammate's dashboard."""
+    claims_a1 = {"sub": tenants["rec_a_id"], "role": "RECRUITER", "company_id": tenants["comp_a"]}
+    claims_a2 = {"sub": "u-teammate-a2", "role": "RECRUITER", "company_id": tenants["comp_a"]}
+
+    personal_stats_a1 = {
+        "scope": "personal",
+        "company_id": tenants["comp_a"],
+        "target_user_id": tenants["rec_a_id"],
+        "kpis": {"totalCandidates": 9},
+    }
+    assert ConnectionManager._can_receive("stats:updated", personal_stats_a1, claims_a1) is True
+    assert ConnectionManager._can_receive("stats:updated", personal_stats_a1, claims_a2) is False
+

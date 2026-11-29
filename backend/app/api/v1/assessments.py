@@ -42,7 +42,7 @@ from app.core.tenancy import (
 )
 from app.db.minio import EVIDENCE_BUCKET
 from app.services import auth_service, mailer
-from app.services.evalix_code.executor import CHALLENGES, run_test_cases
+from app.services.evalix_code.executor import CHALLENGES, compare_code_similarity, run_test_cases
 from app.services.evalix_proctoring.proctor_engine import calculate_risk_score, log_proctor_violation
 from app.services.pipeline import as_utc, email_recruiter, notify_recruiters, publish_candidate, utcnow
 from app.services.question_bank import (
@@ -74,6 +74,7 @@ class AssessmentConfigIn(BaseModel):
     ai_model: str = Field(default="sonnet", max_length=40)
     challenge_id: Optional[str] = None
     time_limit_minutes: Optional[int] = Field(default=None, ge=5, le=240)
+    section_minutes: Optional[Dict[str, int]] = None
     pass_threshold: Optional[int] = Field(default=None, ge=0, le=100)
     tab_switch_auto_submit: bool = False
     max_violations: Optional[int] = Field(default=None, ge=0, le=10)
@@ -99,7 +100,7 @@ class RunCodeIn(BaseModel):
 
 
 class AutosaveIn(BaseModel):
-    mcq: Dict[str, int] = Field(default_factory=dict)
+    mcq: Dict[str, Union[int, List[int]]] = Field(default_factory=dict)
     theory: Dict[str, str] = Field(default_factory=dict)
     code: Optional[str] = Field(default=None, max_length=60_000)
     language: Optional[str] = None
@@ -138,14 +139,19 @@ class QuestionIn(BaseModel):
     prompt: str = Field(min_length=10, max_length=1200)
     title: Optional[str] = Field(default=None, max_length=120)
     options: Optional[List[str]] = None
-    correct_answer: Optional[int] = None
+    correct_answer: Optional[Union[int, List[int]]] = None
+    correct_answers: Optional[List[int]] = None
 
     @field_validator("type")
     @classmethod
     def check_type(cls, v: str) -> str:
-        v = v.strip().lower()
-        if v not in ("mcq", "theory"):
-            raise ValueError("Type must be mcq or theory")
+        v = v.strip().lower().replace("-", "_")
+        if v in ("multiple_select", "multiselect", "msq", "multi_select"):
+            return "multi_select"
+        if v in ("short_answer", "short", "written", "essay"):
+            return "theory"
+        if v not in ("mcq", "theory", "multi_select"):
+            raise ValueError("Type must be mcq, multi_select, or theory")
         return v
 
 
@@ -405,6 +411,7 @@ async def _finalize(
         weights["theory"] = 1.0
 
     test_results: Optional[Dict[str, Any]] = None
+    plagiarism_info: Optional[Dict[str, Any]] = None
     challenge = CHALLENGES.get(doc.get("challenge_id") or "")
     if fmt in ("CODING", "HYBRID") and challenge:
         weights["coding"] = 2.0 if len(weights) else 1.0
@@ -417,9 +424,62 @@ async def _finalize(
                     r["hidden"] = (visible + hidden)[idx]["hidden"]
             except Exception as exc:
                 log.warning("final code run failed: %s", type(exc).__name__)
+
+            # FR-4.4: Plagiarism comparison against prior submissions
+            max_sim = 0.0
+            matched_aid: Optional[str] = None
+            prior_cursor = db.assessments.find(
+                {
+                    "assessment_id": {"$ne": doc["assessment_id"]},
+                    "submitted_code": {"$nin": [None, ""]},
+                },
+                {"assessment_id": 1, "submitted_code": 1, "language": 1, "challenge_id": 1, "candidate_id": 1},
+            ).limit(200)
+            async for prior in prior_cursor:
+                if prior.get("challenge_id") and doc.get("challenge_id") and prior["challenge_id"] != doc["challenge_id"]:
+                    continue
+                sim = compare_code_similarity(code, prior.get("submitted_code") or "", language)
+                if sim > max_sim:
+                    max_sim = sim
+                    matched_aid = prior.get("assessment_id")
+
+            flagged_plag = max_sim >= 0.85
+            plagiarism_info = {
+                "flagged": flagged_plag,
+                "is_plagiarized": flagged_plag,
+                "max_similarity": max_sim,
+                "similarity": max_sim,
+                "similarity_score": round(max_sim * 100, 1),
+                "matched_assessment_id": matched_aid if flagged_plag else None,
+            }
+            if test_results is not None:
+                test_results["plagiarism"] = plagiarism_info
+
+            # If plagiarism >= 0.85 detected, also update the matched prior assessment report so both flag it
+            if flagged_plag and matched_aid:
+                prior_plag = {
+                    "flagged": True,
+                    "is_plagiarized": True,
+                    "max_similarity": max_sim,
+                    "similarity": max_sim,
+                    "similarity_score": round(max_sim * 100, 1),
+                    "matched_assessment_id": doc["assessment_id"],
+                }
+                await db.assessments.update_one(
+                    {"assessment_id": matched_aid},
+                    {"$set": {"plagiarism": prior_plag, "test_results.plagiarism": prior_plag}},
+                )
+
         coding_pct = (test_results or {}).get("pass_percentage", 0)
         sections["coding"] = {
             "score": coding_pct,
+            "correctness": (test_results or {}).get("correctness_score", coding_pct),
+            "efficiency": (test_results or {}).get("efficiency_score", 0),
+            "style": (test_results or {}).get("style_score", 0),
+            "time_complexity": (test_results or {}).get("time_complexity", "O(1)"),
+            "space_complexity": (test_results or {}).get("space_complexity", "O(1)"),
+            "code_review": (test_results or {}).get("code_review", ""),
+            "plagiarism": plagiarism_info,
             "passed": (test_results or {}).get("passed_count", 0),
             "total": (test_results or {}).get("total_test_cases", len(challenge["sample_test_cases"]) + len(challenge["hidden_test_cases"])),
         }
@@ -428,7 +488,13 @@ async def _finalize(
     raw_total = round(sum(sections[k]["score"] * weights[k] for k in sections) / weight_sum) if sections else 0
 
     invalidated = bool(invalidate)
-    threshold = int(cfg.get("pass_threshold", settings.assessment_default_pass_threshold))
+    job_doc = await db.jobs.find_one({"slug": cand.get("job_id")}) if cand.get("job_id") else None
+    job_cutoffs = (job_doc or {}).get("cutoffs") or {}
+    threshold = (
+        int(job_cutoffs["assessment"])
+        if job_cutoffs.get("assessment") is not None
+        else int(cfg.get("pass_threshold", settings.assessment_default_pass_threshold))
+    )
     outcome = "PASSED" if (not invalidated and raw_total >= threshold) else "FAILED"
     status = "INVALIDATED" if invalidated else "COMPLETED"
 
@@ -442,11 +508,16 @@ async def _finalize(
         "grading": {
             "mcq": sections.get("mcq", {}).get("detail"),
             "theory": sections.get("theory", {}).get("detail"),
+            "coding": sections.get("coding"),
         },
         "raw_score": raw_total,
         "total_score": 0 if invalidated else raw_total,
         "pass_threshold": threshold,
         "test_results": test_results,
+        "coding_scorecard": (test_results or {}).get("scorecard"),
+        "code_review": (test_results or {}).get("code_review"),
+        "time_complexity": (test_results or {}).get("time_complexity"),
+        "plagiarism": plagiarism_info,
         "submitted_code": code,
         "language": language,
         "submitted_at": now,
@@ -487,6 +558,13 @@ async def _finalize(
             "title": doc.get("challenge_title"),
             "passed": sections["coding"]["passed"],
             "total": sections["coding"]["total"],
+            "correctness": sections["coding"].get("correctness", sections["coding"]["score"]),
+            "efficiency": sections["coding"].get("efficiency", 0),
+            "style": sections["coding"].get("style", 0),
+            "time_complexity": sections["coding"].get("time_complexity", "O(1)"),
+            "space_complexity": sections["coding"].get("space_complexity", "O(1)"),
+            "code_review": sections["coding"].get("code_review", ""),
+            "plagiarism": plagiarism_info,
             "quality": "Clean" if sections["coding"]["score"] >= 80 else "Needs refinement",
             "minutes": max(1, round(((now - (as_utc(doc.get("started_at")) or now)).total_seconds()) / 60)),
             "note": f"{sections['coding']['passed']} of {sections['coding']['total']} test cases passed.",
@@ -497,6 +575,27 @@ async def _finalize(
     if outcome == "PASSED" and stage in ("SCREENING", "ASSESSMENT"):
         cand_set["stage"] = "INTERVIEW"
         cand_set["previous_stage"] = None
+        await db.score_audit.insert_one({
+            "candidate_id": cand["slug"],
+            "kind": "auto_stage_move",
+            "from_stage": stage,
+            "to_stage": "INTERVIEW",
+            "score": update["total_score"],
+            "cutoff": threshold,
+            "at": now,
+        })
+    elif outcome == "FAILED" and job_cutoffs.get("assessment") is not None and stage == "ASSESSMENT":
+        cand_set["stage"] = "REJECTED"
+        cand_set["previous_stage"] = stage
+        await db.score_audit.insert_one({
+            "candidate_id": cand["slug"],
+            "kind": "auto_stage_move",
+            "from_stage": stage,
+            "to_stage": "REJECTED",
+            "score": update["total_score"],
+            "cutoff": threshold,
+            "at": now,
+        })
     await db.candidates.update_one({"slug": cand["slug"]}, {"$set": cand_set})
     await auth_service.log_activity(
         db,
@@ -730,10 +829,23 @@ async def add_question(body: QuestionIn, request: Request, claims: Dict[str, Any
         options = [o.strip() for o in (body.options or []) if o and o.strip()]
         if len(options) < 2 or len(options) > 6:
             raise ApiError(422, "Provide between 2 and 6 answer options")
-        if body.correct_answer is None or not 0 <= body.correct_answer < len(options):
+        ans_val = body.correct_answer if isinstance(body.correct_answer, int) else (body.correct_answers[0] if body.correct_answers else None)
+        if ans_val is None or not 0 <= int(ans_val) < len(options):
             raise ApiError(422, "Select which option is correct")
         doc["options"] = options
-        doc["correct_answer"] = body.correct_answer
+        doc["correct_answer"] = int(ans_val)
+    elif body.type == "multi_select":
+        options = [o.strip() for o in (body.options or []) if o and o.strip()]
+        if len(options) < 2 or len(options) > 6:
+            raise ApiError(422, "Provide between 2 and 6 answer options")
+        raw_ans = body.correct_answers if body.correct_answers is not None else (
+            body.correct_answer if isinstance(body.correct_answer, list) else ([body.correct_answer] if isinstance(body.correct_answer, int) else [])
+        )
+        ans_list = sorted(list({int(x) for x in raw_ans if 0 <= int(x) < len(options)}))
+        if not ans_list:
+            raise ApiError(422, "Select at least one correct option index")
+        doc["options"] = options
+        doc["correct_answers"] = ans_list
     else:
         doc["title"] = (body.title or body.category).strip()
     await db.question_bank.insert_one(doc)
@@ -779,10 +891,8 @@ async def list_assessments(
 
     if str(scope).lower() == "company":
         comp_or: list = [{"company_id": comp_id}]
-        if comp_domain:
-            comp_or.append({"company_domain": comp_domain})
         company_job_slugs = [
-            j["slug"] async for j in db.jobs.find({"$or": comp_or}, {"slug": 1})
+            j["slug"] async for j in db.jobs.find({"company_id": comp_id}, {"slug": 1})
         ]
         if company_job_slugs:
             comp_or.append({"job_id": {"$in": company_job_slugs}})
@@ -1256,9 +1366,18 @@ async def submit_assessment(
     if doc["status"] == "EXPIRED":
         raise ApiError(410, "This assessment link has expired.", code="LINK_EXPIRED")
     if doc["status"] == "IN_PROGRESS":
+        now = utcnow()
         deadline = as_utc(doc.get("deadline_at"))
-        late = bool(deadline and utcnow() >= deadline)
-        doc = await _finalize(db, redis, doc, cand, reason="time_expired" if late else "submitted", payload=body)
+        late = bool(deadline and now >= deadline)
+        # D4: Never grade answers submitted after the deadline; grade only previously autosaved answers
+        doc = await _finalize(
+            db,
+            redis,
+            doc,
+            cand,
+            reason="time_expired" if late else "submitted",
+            payload=None if late else body,
+        )
     
     sec = doc.get("section_scores") or {}
     mcq_score = sec.get("mcq", {}).get("score") if isinstance(sec.get("mcq"), dict) else sec.get("mcq")

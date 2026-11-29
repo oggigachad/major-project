@@ -100,7 +100,12 @@ function AppWindow() {
 
         {/* Body — fades out gracefully at the bottom */}
         <div className="relative">
-          <div className="nota-scroll max-h-[330px] space-y-5 overflow-y-auto px-5 py-5 text-[13.5px] leading-relaxed text-[#33302a] sm:px-6">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Sample hiring pipeline preview"
+            className="nota-scroll max-h-[330px] space-y-5 overflow-y-auto px-5 py-5 text-[13.5px] leading-relaxed text-[#33302a] focus:outline-none focus:ring-2 focus:ring-[#6f7c3d] sm:px-6"
+          >
             <div>
               <p className="font-serif-display text-[17px] font-medium text-[#1d1b15]">
                 Hiring pipeline
@@ -183,7 +188,7 @@ function AppWindow() {
               </span>
               AI interview
             </span>
-            <span className="text-[11px] tabular-nums text-[#8a8578]">
+            <span className="text-[11px] tabular-nums text-[#a8a293]">
               12:40
             </span>
           </div>

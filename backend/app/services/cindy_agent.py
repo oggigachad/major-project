@@ -57,14 +57,9 @@ class CindyAgent:
             )
 
         try:
-            job_or: List[Dict[str, Any]] = [{"company_id": comp_id}]
-            if company_domain:
-                job_or.append({"company_domain": company_domain})
-            jobs = {j["slug"]: j async for j in db.jobs.find({"$or": job_or})}
+            jobs = {j["slug"]: j async for j in db.jobs.find({"company_id": comp_id})}
 
             cand_or: List[Dict[str, Any]] = [{"company_id": comp_id}]
-            if company_domain:
-                cand_or.append({"company_domain": company_domain})
             if jobs:
                 cand_or.append({"job_id": {"$in": list(jobs.keys())}})
             company_cand_filter: Dict[str, Any] = {"$or": cand_or}

@@ -211,13 +211,13 @@ export function TeamGovernanceView() {
           </div>
           <div className="flex items-center gap-3">
             <div className="rounded-2xl border border-[#e5e2d2] bg-[#faf8ef] px-4 py-2.5 text-center">
-              <span className="block text-[10.5px] font-semibold uppercase tracking-wider text-[#8a8578]">
+              <span className="block text-[10.5px] font-semibold uppercase tracking-wider text-[#6b665b]">
                 Owner
               </span>
               <span className="font-serif-display text-xl font-bold text-[#1d1b15]">1</span>
             </div>
             <div className="rounded-2xl border border-[#e5e2d2] bg-[#faf8ef] px-4 py-2.5 text-center">
-              <span className="block text-[10.5px] font-semibold uppercase tracking-wider text-[#8a8578]">
+              <span className="block text-[10.5px] font-semibold uppercase tracking-wider text-[#6b665b]">
                 Admins
               </span>
               <span className="font-serif-display text-xl font-bold text-[#4b5a26]">
@@ -225,7 +225,7 @@ export function TeamGovernanceView() {
               </span>
             </div>
             <div className="rounded-2xl border border-[#e5e2d2] bg-[#faf8ef] px-4 py-2.5 text-center">
-              <span className="block text-[10.5px] font-semibold uppercase tracking-wider text-[#8a8578]">
+              <span className="block text-[10.5px] font-semibold uppercase tracking-wider text-[#6b665b]">
                 Recruiters
               </span>
               <span className="font-serif-display text-xl font-bold text-[#1d1b15]">
@@ -324,7 +324,7 @@ export function TeamGovernanceView() {
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-[13px]">
             <thead>
-              <tr className="border-b border-[#e5e2d2] text-[11px] font-bold uppercase tracking-wider text-[#8a8578]">
+              <tr className="border-b border-[#e5e2d2] text-[11px] font-bold uppercase tracking-wider text-[#6b665b]">
                 <th className="py-3 pr-4">Member & Work Email</th>
                 <th className="px-3 py-3">Hierarchy Role</th>
                 <th className="px-3 py-3">Status</th>
@@ -403,7 +403,7 @@ export function TeamGovernanceView() {
                     </td>
                     <td className="py-3.5 pl-3 text-right">
                       {roleUpper === "OWNER" ? (
-                        <span className="text-[11.5px] font-medium text-[#8a8578]">Sole Company Owner</span>
+                        <span className="text-[11.5px] font-medium text-[#6b665b]">Sole Company Owner</span>
                       ) : (
                         <div className="inline-flex items-center justify-end gap-2">
                           {statusUpper !== "APPROVED" && (

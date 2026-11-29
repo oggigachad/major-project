@@ -95,12 +95,18 @@ class ConnectionManager:
             # Staff receive only events matching their company_id, or explicit personal events
             if not isinstance(data, dict):
                 return False
+            sub = str(claims.get("sub") or "").strip()
+            target_uid = str(data.get("target_user_id") or "").strip()
+            if target_uid:
+                return bool(sub and sub == target_uid)
+            if event_type == "stats:updated" and str(data.get("scope") or "").lower() == "personal":
+                owner_uid = str(data.get("userId") or data.get("owner") or "").strip()
+                return bool(sub and owner_uid and sub == owner_uid)
             ev_comp = str(data.get("company_id") or data.get("companyId") or "").strip()
             staff_comp = str(claims.get("company_id") or "").strip()
             if ev_comp:
                 return bool(staff_comp and ev_comp == staff_comp)
             # Events without company_id go to nobody except their explicit subject
-            sub = str(claims.get("sub") or "").strip()
             explicit_subject = str(
                 data.get("userId") or data.get("owner") or data.get("target_user_id") or ""
             ).strip()

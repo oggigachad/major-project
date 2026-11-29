@@ -33,6 +33,17 @@ def is_candidate(claims: Optional[Dict[str, Any]]) -> bool:
     return role_of(claims) == "CANDIDATE"
 
 
+def is_readonly_staff(claims: Optional[Dict[str, Any]], user: Optional[Dict[str, Any]] = None) -> bool:
+    top_role = role_of(claims)
+    org_role = str((user or {}).get("org_role") or (claims or {}).get("org_role") or "").upper()
+    user_role = str((user or {}).get("role") or "").upper()
+    return (
+        top_role in ("REVIEWER", "HIRING_MANAGER", "HIRING_TEAM")
+        or user_role in ("REVIEWER", "HIRING_MANAGER", "HIRING_TEAM")
+        or org_role in ("REVIEWER", "HIRING_MANAGER", "HIRING_TEAM")
+    )
+
+
 def require_recruiter(claims: Dict[str, Any]) -> None:
     if is_candidate(claims):
         raise ApiError(403, "Recruiter access required", code="RECRUITER_ONLY")

@@ -309,10 +309,8 @@ async def list_interviews(
 
     if str(scope).lower() == "company":
         comp_or: list = [{"company_id": comp_id}]
-        if comp_domain:
-            comp_or.append({"company_domain": comp_domain})
         company_job_slugs = [
-            j["slug"] async for j in db.jobs.find({"$or": comp_or}, {"slug": 1})
+            j["slug"] async for j in db.jobs.find({"company_id": comp_id}, {"slug": 1})
         ]
         if company_job_slugs:
             comp_or.append({"job_id": {"$in": company_job_slugs}})
@@ -711,15 +709,31 @@ async def retry_question(session_id: str, request: Request, claims: Dict[str, An
 
 
 def _evaluation(scorecard: Dict[str, Any]) -> Dict[str, Any]:
+    tech = scorecard.get("technical_score", 0)
+    comm = scorecard.get("communication_score", 0)
+    prob = scorecard.get("problem_solving_score", 0)
+    rel = scorecard.get("relevance_score", tech)
+    clar = scorecard.get("clarity_score", comm)
+    acc = scorecard.get("accuracy_score", tech)
     return {
         "score": scorecard.get("overall_score", 0),
+        "overall_score": scorecard.get("overall_score", 0),
         "recommendation": scorecard.get("verdict", "Under review"),
         "summary": scorecard.get("recommendation", ""),
         "rationale": scorecard.get("rationale", ""),
+        "relevance": rel,
+        "clarity": clar,
+        "accuracy": acc,
+        "communication": comm,
+        "technical": tech,
+        "problem_solving": prob,
         "rubric": {
-            "technical": scorecard.get("technical_score", 0),
-            "communication": scorecard.get("communication_score", 0),
-            "problem_solving": scorecard.get("problem_solving_score", 0),
+            "relevance": rel,
+            "clarity": clar,
+            "accuracy": acc,
+            "communication": comm,
+            "technical": tech,
+            "problem_solving": prob,
         },
         "strengths": scorecard.get("strengths", []),
         "improvements": scorecard.get("improvements", []),
@@ -792,7 +806,10 @@ async def complete_interview(session_id: str, request: Request, claims: Dict[str
         return {"session": _candidate_view(fresh)}
 
     overall = int(scorecard.get("overall_score", 0))
-    passed = overall >= settings.interview_pass_threshold
+    job_doc = await db.jobs.find_one({"slug": cand.get("job_id")}) if cand.get("job_id") else None
+    job_cutoffs = (job_doc or {}).get("cutoffs") or {}
+    effective_cutoff = int(job_cutoffs.get("interview")) if job_cutoffs.get("interview") is not None else settings.interview_pass_threshold
+    passed = overall >= effective_cutoff
     stage = str(cand.get("stage") or "").upper()
     cand_set: Dict[str, Any] = {
         "interview": {
@@ -813,6 +830,27 @@ async def complete_interview(session_id: str, request: Request, claims: Dict[str
     if passed and stage in ("SCREENING", "ASSESSMENT", "INTERVIEW"):
         cand_set["stage"] = "OFFER"
         cand_set["previous_stage"] = None
+        await db.score_audit.insert_one({
+            "candidate_id": cand["slug"],
+            "kind": "auto_stage_move",
+            "from_stage": stage,
+            "to_stage": "OFFER",
+            "score": overall,
+            "cutoff": effective_cutoff,
+            "at": now,
+        })
+    elif not passed and job_cutoffs.get("interview") is not None and stage == "INTERVIEW":
+        cand_set["stage"] = "REJECTED"
+        cand_set["previous_stage"] = stage
+        await db.score_audit.insert_one({
+            "candidate_id": cand["slug"],
+            "kind": "auto_stage_move",
+            "from_stage": stage,
+            "to_stage": "REJECTED",
+            "score": overall,
+            "cutoff": effective_cutoff,
+            "at": now,
+        })
     await db.candidates.update_one({"slug": cand["slug"]}, {"$set": cand_set})
     await auth_service.log_activity(
         db, session.get("created_by") or "system", "interview_completed", f"{cand.get('name')}: {overall}% ({scorecard.get('verdict')})"
@@ -906,10 +944,16 @@ async def save_interview_recording(
         {"session_id": session_id},
         {"$set": {"recording_url": body.recording_url, "updated_at": now}},
     )
-    await db.candidates.update_one(
-        {"slug": cand["slug"]},
-        {"$set": {"interview.recording_url": body.recording_url, "updated_at": now}},
-    )
+    if isinstance(cand.get("interview"), dict):
+        await db.candidates.update_one(
+            {"slug": cand["slug"]},
+            {"$set": {"interview.recording_url": body.recording_url, "updated_at": now}},
+        )
+    else:
+        await db.candidates.update_one(
+            {"slug": cand["slug"]},
+            {"$set": {"interview": {"session_id": session_id, "recording_url": body.recording_url}, "updated_at": now}},
+        )
     return {"status": "ok", "recording_url": body.recording_url}
 
 

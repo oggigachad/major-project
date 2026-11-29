@@ -194,7 +194,7 @@ export function CompanyDataView() {
           <div className="flex flex-col items-end gap-2">
             <div className="flex items-center gap-2 rounded-2xl border border-[#d8d5c4] bg-[#faf8ef] px-3.5 py-2">
               <div>
-                <span className="block text-[10px] font-bold uppercase tracking-wider text-[#8a8578]">
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-[#6b665b]">
                   Sign-In Company ID
                 </span>
                 <code className="font-mono text-[14px] font-bold text-[#1d1b15]">
@@ -277,7 +277,7 @@ export function CompanyDataView() {
           <p className="mt-3 font-serif-display text-[34px] leading-none text-[#1d1b15]">
             {cStats?.kpis.totalCandidates ?? 0}
           </p>
-          <p className="mt-2 text-[12px] text-[#8a8578]">
+          <p className="mt-2 text-[12px] text-[#6b665b]">
             Your personal pipeline: {pStats?.kpis.totalCandidates ?? 0}
           </p>
         </div>
@@ -290,7 +290,7 @@ export function CompanyDataView() {
           <p className="mt-3 font-serif-display text-[34px] leading-none text-[#1d1b15]">
             {cStats?.kpis.activeJobs ?? 0}
           </p>
-          <p className="mt-2 text-[12px] text-[#8a8578]">
+          <p className="mt-2 text-[12px] text-[#6b665b]">
             Your personal roles: {pStats?.kpis.activeJobs ?? 0}
           </p>
         </div>
@@ -303,7 +303,7 @@ export function CompanyDataView() {
           <p className="mt-3 font-serif-display text-[34px] leading-none text-[#1d1b15]">
             {cStats?.kpis.avgMatch ?? 0}%
           </p>
-          <p className="mt-2 text-[12px] text-[#8a8578]">
+          <p className="mt-2 text-[12px] text-[#6b665b]">
             Your personal avg. match: {pStats?.kpis.avgMatch ?? 0}%
           </p>
         </div>
@@ -316,7 +316,7 @@ export function CompanyDataView() {
           <p className="mt-3 font-serif-display text-[34px] leading-none text-[#1d1b15]">
             {comp?.hierarchy_counts.total_approved ?? 1}
           </p>
-          <p className="mt-2 text-[12px] text-[#8a8578]">
+          <p className="mt-2 text-[12px] text-[#6b665b]">
             1 Owner · {comp?.hierarchy_counts.admins ?? 0} Admins · {comp?.hierarchy_counts.recruiters ?? 0} Recruiters
           </p>
         </div>
@@ -330,7 +330,7 @@ export function CompanyDataView() {
               <h3 className="font-serif-display text-[20px] text-[#1d1b15]">
                 Company-Wide Candidate Flow
               </h3>
-              <p className="text-[12.5px] text-[#8a8578]">
+              <p className="text-[12.5px] text-[#6b665b]">
                 Aggregated applications & AI shortlists across all approved recruiters in {comp?.company_name}
               </p>
             </div>
@@ -349,7 +349,7 @@ export function CompanyDataView() {
 
         <div className="rounded-[22px] border border-[#e5e2d2] bg-[#fffdf7] p-6 shadow-[0_12px_30px_rgba(29,27,21,0.04)] lg:col-span-4">
           <h3 className="font-serif-display text-[20px] text-[#1d1b15]">Company Hiring Funnel</h3>
-          <p className="mb-4 text-[12.5px] text-[#8a8578]">
+          <p className="mb-4 text-[12.5px] text-[#6b665b]">
             Organization-wide conversion across all stages
           </p>
           <FunnelBars data={funnelStages} />
@@ -364,7 +364,7 @@ export function CompanyDataView() {
               <h3 className="font-serif-display text-[19px] text-[#1d1b15]">
                 Approved Company Members ({data?.members.length ?? 0})
               </h3>
-              <p className="text-[12px] text-[#8a8578]">
+              <p className="text-[12px] text-[#6b665b]">
                 1 Sole Company Owner · Multiple Admins · Approved Recruiters
               </p>
             </div>
@@ -409,7 +409,7 @@ export function CompanyDataView() {
               <h3 className="font-serif-display text-[19px] text-[#1d1b15]">
                 Company Requisitions ({data?.company_jobs.length ?? 0})
               </h3>
-              <p className="text-[12px] text-[#8a8578]">
+              <p className="text-[12px] text-[#6b665b]">
                 All roles published under {comp?.company_name} ({comp?.company_id})
               </p>
             </div>

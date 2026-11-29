@@ -11,7 +11,7 @@ from app.api.v1.ws import broadcast_ws_event
 from app.core.access import require_recruiter
 from app.core.config import get_settings
 from app.core.guards import ApiError, origin_allowed
-from app.core.tenancy import assert_job_in_company, staff_company
+from app.core.tenancy import assert_can_mutate, assert_job_in_company, staff_company
 from app.schemas.requests import JobCreateIn, JobUpdateIn
 from app.serializers import serialize_job
 from app.services import auth_service, screen_service
@@ -106,14 +106,10 @@ async def list_jobs(
     staff = await staff_company(db, claims)
     user_id = staff["user_id"]
     comp_id = staff["company_id"]
-    comp_domain = staff["company_domain"]
 
     query: Dict[str, Any] = {}
     if str(scope).lower() == "company":
-        or_clauses = [{"company_id": comp_id}]
-        if comp_domain:
-            or_clauses.append({"company_domain": comp_domain})
-        query["$or"] = or_clauses
+        query["company_id"] = comp_id
     else:
         # Personal scope: only jobs created by this recruiter within their company
         query["created_by_id"] = user_id
@@ -137,6 +133,7 @@ async def create_job(body: JobCreateIn, request: Request, claims: Dict[str, Any]
     now = utcnow()
 
     staff = await staff_company(db, claims)
+    assert_can_mutate(staff)
     recruiter = await db.users.find_one({"id": staff["user_id"]}) or {}
     comp_domain = staff["company_domain"]
     comp_id = staff["company_id"]
@@ -200,6 +197,7 @@ async def update_job(slug: str, body: JobUpdateIn, request: Request, claims: Dic
     if not job:
         raise ApiError(404, "Job not found")
     staff = await assert_job_in_company(db, job, claims)
+    assert_can_mutate(staff)
 
     changes: Dict[str, Any] = {}
     data = body.model_dump(exclude_unset=True)
@@ -260,6 +258,7 @@ async def screen_job(slug: str, request: Request, claims: Dict[str, Any] = Depen
     if not job:
         raise ApiError(404, "Job not found")
     staff = await assert_job_in_company(db, job, claims)
+    assert_can_mutate(staff)
 
     qdrant = getattr(request.app.state, "qdrant", None)
     results = await screen_service.screen_job(db, qdrant, job, limit=10)

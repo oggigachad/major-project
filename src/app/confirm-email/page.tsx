@@ -59,8 +59,11 @@ function ConfirmEmailContent() {
       searchParams?.get("error") ||
       searchParams?.get("error_code");
 
-    if (effectiveEmail && !inputEmail) {
-      setInputEmail(effectiveEmail);
+    if (effectiveEmail) {
+      queueMicrotask(() => {
+        if (!active) return;
+        setInputEmail((prev) => prev || effectiveEmail);
+      });
     }
 
     // If no token was found in search params or hash
@@ -273,7 +276,7 @@ function ConfirmEmailContent() {
                   Email Address
                 </label>
                 <div className="mt-1 flex h-10 items-center gap-2 rounded-xl border border-[#e5e2d2] bg-white px-3 focus-within:border-[#6f7c3d]">
-                  <Mail className="size-4 text-[#8a8578]" />
+                  <Mail className="size-4 text-[#6b665b]" />
                   <input
                     id="confirm-email-input"
                     type="email"

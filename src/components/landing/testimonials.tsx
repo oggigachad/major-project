@@ -58,7 +58,7 @@ export function Testimonials() {
           viewport={{ once: true, margin: "-80px" }}
           transition={{ duration: 0.6, ease: EASE }}
         >
-          <p className="text-[13px] font-medium uppercase tracking-[0.18em] text-[#8a8578]">
+          <p className="text-[13px] font-medium uppercase tracking-[0.18em] text-[#a8a293]">
             Testimonials
           </p>
           <h2 className="font-serif-display mt-3 max-w-2xl text-balance text-[34px] font-medium leading-[1.08] tracking-[-0.015em] text-[#f4f2ea] sm:text-[46px]">
@@ -96,7 +96,7 @@ export function Testimonials() {
                   <p className="text-[14px] font-semibold text-[#f4f2ea]">
                     {t.name}
                   </p>
-                  <p className="text-[13px] text-[#8a8578]">{t.role}</p>
+                  <p className="text-[13px] text-[#6b665b]">{t.role}</p>
                 </div>
               </figcaption>
             </motion.figure>

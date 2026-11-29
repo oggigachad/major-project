@@ -23,6 +23,9 @@ services:
     container_name: evalix-mongo
     restart: unless-stopped
     command: ["mongod", "--quiet"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:-}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:-}
     volumes:
       - mongo_data:/data/db
     healthcheck:
@@ -32,6 +35,41 @@ services:
       retries: 12
     ports:
       - "127.0.0.1:27018:27017" # host access for local tooling
+
+  # ---------------- Judge0 CE (sandboxed multi-language code runner) ----------------
+  judge0:
+    image: judge0/judge0:1.13.1
+    container_name: evalix-judge0
+    profiles: ["judge0"]
+    restart: unless-stopped
+    privileged: true
+    environment:
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      ENABLE_NETWORK: "false"
+      MAX_CPU_TIME_LIMIT: "5"
+      MAX_MEMORY_LIMIT: "262144"
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  # ---------------- Daily automated backup service (SRS 5.4) ----------------
+  backup:
+    profiles: ["backup"]
+    image: mongo:7
+    container_name: evalix-backup
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    volumes:
+      - ./backend/scripts:/scripts:ro
+      - backup_data:/backups
+    environment:
+      MONGODB_URL: ${MONGODB_URL:-mongodb://mongo:27017}
+      MONGODB_DB_NAME: evalixai
+      BACKUP_DIR: /backups
+    entrypoint: ["/bin/sh", "-c", "while true; do /scripts/backup.sh || true; sleep 86400; done"]
 
   # ---------------- Redis (sessions / rate limiting / cache) ----------------
   redis:
@@ -190,3 +228,4 @@ volumes:
   redis_data:
   qdrant_data:
   minio_data:
+  backup_data:

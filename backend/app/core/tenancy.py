@@ -40,23 +40,37 @@ async def staff_company(db: AsyncIOMotorDatabase, claims: Dict[str, Any]) -> Dic
         "company_id": comp_id,
         "company_domain": comp_domain,
         "user_id": str(user.get("id") or claims.get("sub")),
+        "role": str(user.get("role") or claims.get("role") or "RECRUITER").upper(),
         "org_role": str(user.get("org_role") or "RECRUITER").upper(),
     }
 
 
+def assert_can_mutate(staff: Dict[str, str], *, admin_only: bool = False) -> None:
+    """Enforce RBAC: REVIEWER / HIRING_MANAGER have read + notes/scorecard access only (FR-6.6)."""
+    role = str(staff.get("role") or "").upper()
+    org_role = str(staff.get("org_role") or "").upper()
+    if role in ("REVIEWER", "HIRING_MANAGER", "HIRING_TEAM") or org_role in ("REVIEWER", "HIRING_MANAGER", "HIRING_TEAM"):
+        raise ApiError(
+            403,
+            "Hiring Team Member / Reviewer accounts have read and scorecard access only.",
+            code="INSUFFICIENT_ROLE",
+        )
+    if admin_only and org_role not in ("OWNER", "ADMIN") and role not in ("OWNER", "ADMIN"):
+        raise ApiError(
+            403,
+            "Company Owner or Admin privileges are required for this action.",
+            code="ADMIN_OR_OWNER_ONLY",
+        )
+
+
 def _same_company(
     staff_comp_id: str,
-    staff_domain: str,
     target_comp_id: str,
-    target_domain: str,
 ) -> bool:
+    """Strictly match on canonical company_id only (never free-text company_domain)."""
     if not staff_comp_id or not target_comp_id:
         return False
-    if staff_comp_id == target_comp_id:
-        return True
-    if staff_domain and target_domain and staff_domain == target_domain:
-        return True
-    return False
+    return staff_comp_id == target_comp_id
 
 
 async def resolve_candidate_company(
@@ -87,9 +101,8 @@ async def assert_job_in_company(
         raise ApiError(404, "Job not found", code="NOT_FOUND")
 
     job_comp_id = str(job.get("company_id") or "").strip()
-    job_domain = str(job.get("company_domain") or "").strip().lower()
 
-    if not _same_company(staff["company_id"], staff["company_domain"], job_comp_id, job_domain):
+    if not _same_company(staff["company_id"], job_comp_id):
         raise ApiError(
             403,
             "Access denied: Job belongs to another company workspace",
@@ -112,9 +125,7 @@ async def assert_candidate_in_company(
     cand_comp = await resolve_candidate_company(db, cand)
     if not _same_company(
         staff["company_id"],
-        staff["company_domain"],
         cand_comp["company_id"],
-        cand_comp["company_domain"],
     ):
         raise ApiError(
             403,

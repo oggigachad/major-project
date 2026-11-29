@@ -19,7 +19,7 @@ export function LogoBand() {
   return (
     <section aria-label="Trusted by teams" className="bg-[#1c1a14] py-14">
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
-        <p className="text-center text-[13px] font-medium uppercase tracking-[0.18em] text-[#8a8578]">
+        <p className="text-center text-[13px] font-medium uppercase tracking-[0.18em] text-[#6b665b]">
           Trusted by teams we admire
         </p>
 

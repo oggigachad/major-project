@@ -55,6 +55,8 @@ class Settings(BaseSettings):
     bcrypt_rounds: int = 12
     max_failed_logins: int = 5
     lockout_minutes: int = 15
+    allow_otp_bypass: bool = False
+    expose_dev_otp: bool = False
     # "requests/seconds" fixed-window limits
     rate_login_ip: str = "30/900"
     rate_login_account: str = "20/900"
@@ -89,6 +91,7 @@ class Settings(BaseSettings):
     assessment_default_max_violations: int = 3
     assessment_link_valid_days: int = 7
     assessment_resume_grace_seconds: int = 300
+    assessment_submit_grace_seconds: int = 30
     assessment_autosave_seconds: int = 15
     interview_question_seconds: int = 120
     interview_default_questions: int = 5
@@ -116,7 +119,9 @@ class Settings(BaseSettings):
     # Remote runner for compiled languages. Leave empty to disable them.
     judge0_url: str = ""
     judge0_api_key: str = ""
+    code_runner: str = "local"  # "judge0" | "local"
     code_time_limit_seconds: float = 2.0
+    code_memory_limit_mb: int = 256
 
     # ---------------- AI provider (KodeKloud) ----------------
     # "heuristic" works fully offline; "kodekloud" calls the external API.

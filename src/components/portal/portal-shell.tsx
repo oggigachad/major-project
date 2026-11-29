@@ -177,7 +177,7 @@ export function PortalShell({
 
         {/* Navigation items */}
         <nav className="px-3 py-5" aria-label="Candidate Navigation">
-          <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8a8578]">
+          <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#a8a293]">
             My Application
           </p>
           <ul className="flex flex-col gap-1.5">
@@ -223,7 +223,7 @@ export function PortalShell({
             })}
           </ul>
 
-          <p className="px-3 pb-2 pt-6 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8a8578]">
+          <p className="px-3 pb-2 pt-6 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#a8a293]">
             Career & Growth
           </p>
           <ul className="flex flex-col gap-1.5">
@@ -289,7 +289,7 @@ export function PortalShell({
             <span className="block truncate text-[13px] font-medium text-[#f4f2ea]">
               {displayName}
             </span>
-            <span className="block truncate text-[11px] text-[#8a8578]">
+            <span className="block truncate text-[11px] text-[#a8a293]">
               {candidate?.role || "Applicant"} · Candidate
             </span>
           </div>
@@ -299,7 +299,7 @@ export function PortalShell({
             onClick={signOut}
             aria-label="Sign out"
             title="Sign out"
-            className="grid size-8 shrink-0 place-items-center rounded-lg text-[#8a8578] transition-colors hover:bg-white/10 hover:text-[#f4f2ea]"
+            className="grid size-8 shrink-0 place-items-center rounded-lg text-[#a8a293] transition-colors hover:bg-white/10 hover:text-[#f4f2ea]"
           >
             <LogOut className="size-4" />
           </button>
@@ -339,7 +339,7 @@ export function PortalShell({
                   <button
                     type="button"
                     onClick={() => setMobileOpen(false)}
-                    className="grid size-8 place-items-center rounded-lg text-[#8a8578] hover:bg-white/10 hover:text-[#f4f2ea]"
+                    className="grid size-8 place-items-center rounded-lg text-[#a8a293] hover:bg-white/10 hover:text-[#f4f2ea]"
                   >
                     <X className="size-5" />
                   </button>
@@ -375,7 +375,7 @@ export function PortalShell({
                   </span>
                 )}
               </div>
-              <p className="hidden text-[12px] text-[#8a8578] md:block">
+              <p className="hidden text-[12px] text-[#6b665b] md:block">
                 {currentTabMeta.subtitle}
               </p>
             </div>
@@ -431,7 +431,7 @@ export function PortalShell({
                         <button
                           type="button"
                           onClick={onClearNotifications}
-                          className="text-[11px] text-[#8a8578] hover:text-[#1d1b15]"
+                          className="text-[11px] text-[#6b665b] hover:text-[#1d1b15]"
                         >
                           Clear
                         </button>
@@ -439,7 +439,7 @@ export function PortalShell({
                     </div>
                     <div className="mt-2 max-h-60 overflow-y-auto">
                       {notifications.length === 0 ? (
-                        <p className="py-4 text-center text-[12.5px] text-[#8a8578]">
+                        <p className="py-4 text-center text-[12.5px] text-[#6b665b]">
                           No recent updates. Live events will appear here.
                         </p>
                       ) : (
@@ -451,7 +451,7 @@ export function PortalShell({
                             >
                               <div className="flex items-center justify-between font-medium text-[#1d1b15]">
                                 <span>{n.title}</span>
-                                <span className="text-[10px] text-[#8a8578]">{n.time}</span>
+                                <span className="text-[10px] text-[#6b665b]">{n.time}</span>
                               </div>
                             </li>
                           ))}

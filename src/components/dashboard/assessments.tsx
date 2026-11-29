@@ -253,9 +253,9 @@ export function Assessments() {
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e5e2d2] bg-[#fffdf7] p-3 shadow-sm">
         <label className="flex flex-1 items-center gap-2 sm:max-w-xs">
-          <Search className="size-4 text-[#8a8578]" aria-hidden />
+          <Search className="size-4 text-[#6b665b]" aria-hidden />
           <span className="sr-only">Search assessments</span>
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search candidate, problem or ID" className="w-full bg-transparent text-[13.5px] placeholder:text-[#8a8578] focus:outline-none" />
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search candidate, problem or ID" className="w-full bg-transparent text-[13.5px] placeholder:text-[#6b665b] focus:outline-none" />
         </label>
         <div className="flex items-center gap-1 overflow-x-auto" role="tablist" aria-label="Filter by status">
           {FILTERS.map((f) => (
@@ -276,9 +276,9 @@ export function Assessments() {
       <div className="overflow-hidden rounded-2xl border border-[#e5e2d2] bg-[#fffdf7] shadow-sm">
         {filtered.length === 0 ? (
           <div className="grid place-items-center py-16 text-center">
-            <Code2 className="size-8 text-[#8a8578]" aria-hidden />
+            <Code2 className="size-8 text-[#6b665b]" aria-hidden />
             <h3 className="mt-4 font-serif-display text-[18px]">{items.length === 0 ? "No assessments issued yet" : "No attempts match this filter"}</h3>
-            <p className="mt-1 max-w-sm text-[13px] text-[#8a8578]">
+            <p className="mt-1 max-w-sm text-[13px] text-[#6b665b]">
               {items.length === 0 ? "Open a candidate and choose Create assessment link on the Assessment tab." : "Try another status or clear the search."}
             </p>
           </div>
@@ -320,7 +320,7 @@ export function Assessments() {
                             </div>
                           </div>
                         ) : (
-                          <span className="text-[#8a8578]">-</span>
+                          <span className="text-[#6b665b]">-</span>
                         )}
                       </td>
                       <td className="px-4 py-4">
@@ -386,7 +386,7 @@ function Kpi({ label, value, note, icon: Icon, tone }: { label: string; value: n
         </span>
       </div>
       <div className="mt-3 text-[32px] font-bold tracking-tight">{value}</div>
-      <p className="mt-1 text-[12px] text-[#8a8578]">{note}</p>
+      <p className="mt-1 text-[12px] text-[#6b665b]">{note}</p>
     </div>
   );
 }
@@ -414,7 +414,7 @@ function Modal({ title, subtitle, onClose, children, wide }: { title: string; su
             <h3 className="font-serif-display text-[22px]">{title}</h3>
             {subtitle && <p className="text-[13px] text-[#716d63]">{subtitle}</p>}
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="grid size-8 place-items-center rounded-lg text-[#8a8578] hover:bg-[#eeece1]">
+          <button type="button" onClick={onClose} aria-label="Close" className="grid size-8 place-items-center rounded-lg text-[#6b665b] hover:bg-[#eeece1]">
             <X className="size-4" />
           </button>
         </div>
@@ -505,7 +505,7 @@ function ConfigModal({ initial, meta, onClose, onSaved }: { initial: Config; met
               ))}
               <input id="qcount" type="number" min={1} max={40} value={cfg.question_count} onChange={(e) => set("question_count", Math.max(1, Math.min(40, Number(e.target.value) || 1)))} className="h-9 w-20 rounded-lg border border-[#e5e2d2] px-2 text-[13px]" />
             </div>
-            <p className="mt-1.5 text-[12px] text-[#8a8578]">
+            <p className="mt-1.5 text-[12px] text-[#6b665b]">
               The bank holds {meta.question_bank.mcq} multiple choice and {meta.question_bank.theory} written questions.
             </p>
             <div className="mt-3">
@@ -540,7 +540,7 @@ function ConfigModal({ initial, meta, onClose, onSaved }: { initial: Config; met
           <div>
             <label htmlFor="pass" className="text-[13px] font-bold">Pass mark (%)</label>
             <input id="pass" type="number" min={0} max={100} value={cfg.pass_threshold} onChange={(e) => set("pass_threshold", Math.max(0, Math.min(100, Number(e.target.value) || 0)))} className="mt-2 h-9 w-full rounded-lg border border-[#e5e2d2] px-3 text-[13px]" />
-            <p className="mt-1 text-[12px] text-[#8a8578]">Candidates at or above it move to the interview stage on their own.</p>
+            <p className="mt-1 text-[12px] text-[#6b665b]">Candidates at or above it move to the interview stage on their own.</p>
           </div>
           <div>
             <label htmlFor="time" className="text-[13px] font-bold">Time allowed</label>
@@ -660,7 +660,7 @@ function ReportModal({ a, onClose, onRetake }: { a: AssessmentRecord; onClose: (
                   <div>
                     <span className="font-semibold capitalize">{v.type.replace(/_/g, " ")}</span>
                     <span className="ml-2 text-[#716d63]">{v.detail}</span>
-                    <div className="text-[11px] text-[#8a8578]">{new Date(v.timestamp).toLocaleTimeString()}</div>
+                    <div className="text-[11px] text-[#6b665b]">{new Date(v.timestamp).toLocaleTimeString()}</div>
                   </div>
                 </div>
                 {v.evidence_url && (
@@ -689,7 +689,7 @@ function ReportModal({ a, onClose, onRetake }: { a: AssessmentRecord; onClose: (
 function Fact({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-xl border border-[#eeece1] bg-[#faf8ef] p-3">
-      <div className="text-[11.5px] text-[#8a8578]">{label}</div>
+      <div className="text-[11.5px] text-[#6b665b]">{label}</div>
       <div className="mt-0.5 text-[18px] font-semibold">{value}</div>
     </div>
   );

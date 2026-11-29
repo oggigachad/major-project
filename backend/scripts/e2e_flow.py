@@ -110,10 +110,11 @@ def run() -> None:
     c1_email, c2_email = f"cand1.{suffix}@e2e-mail.dev", f"cand2.{suffix}@e2e-mail.dev"
 
     print("\n[auth and linking]")
+    rec_email = f"rec.{suffix}@testco-{suffix}.com"
     r = rec.post("/api/v1/auth/register/recruiter", json={
-        "name": "Rae Recruiter", "email": f"rec.{suffix}@e2e-mail.dev", "phone": f"+1555{suffix}1",
-        "password": PASSWORD, "company_name": "Test Co", "designation": "Talent Lead"})
-    check("recruiter registers", r.status_code == 200, r.text)
+        "name": "Rae Recruiter", "email": rec_email, "phone": f"+1555{str(int(suffix, 16))[:7].ljust(7, '1')}",
+        "password": PASSWORD, "company_name": f"TestCo {suffix}", "designation": "Talent Lead", "location": "United States"})
+    check("recruiter registers", r.status_code in (200, 201), r.text)
 
     r = rec.post("/api/v1/auth/register", json={"name": "Eve", "email": f"x.{suffix}@e2e-mail.dev", "password": PASSWORD, "role": "ADMIN"})
     check("self-assigning a privileged role is refused", r.status_code == 422, str(r.status_code))

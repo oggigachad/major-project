@@ -52,7 +52,7 @@ export function MemorySection() {
                   <p className="text-[14px] font-semibold text-[#f4f2ea]">
                     EvalixAI Chat
                   </p>
-                  <p className="text-[12px] text-[#8a8578]">
+                  <p className="text-[12px] text-[#6b665b]">
                     Knows every candidate you&apos;ve evaluated
                   </p>
                 </div>
@@ -89,11 +89,11 @@ export function MemorySection() {
                   transition={{ duration: 0.45, delay: 1 }}
                   className="ml-auto flex w-fit items-center gap-2 rounded-2xl rounded-br-md border border-white/15 px-4 py-3"
                 >
-                  <Sparkles className="size-4 text-[#8a8578]" />
-                  <span className="text-[14px] text-[#8a8578]">
+                  <Sparkles className="size-4 text-[#6b665b]" />
+                  <span className="text-[14px] text-[#6b665b]">
                     Ask anything about your pipeline
                   </span>
-                  <span className="nota-caret inline-block h-4 w-[2px] bg-[#8a8578]" />
+                  <span className="nota-caret inline-block h-4 w-[2px] bg-[#6b665b]" />
                 </motion.div>
               </div>
             </div>

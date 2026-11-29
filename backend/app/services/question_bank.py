@@ -106,21 +106,39 @@ async def build_question_set(
 
 def public_view(questions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Strip answer keys and grading rubrics before sending to a candidate."""
-    hidden = {"correct_answer", "rubric", "answer_key"}
+    hidden = {"correct_answer", "correct_answers", "rubric", "answer_key"}
     return [{k: v for k, v in q.items() if k not in hidden} for q in questions]
 
 
 def grade_mcq(questions: List[Dict[str, Any]], answers: Dict[str, Any]) -> Dict[str, Any]:
     total = len(questions)
-    correct = 0
+    correct = 0.0
     detail = []
     for q in questions:
         given = answers.get(q["qid"])
-        ok = isinstance(given, int) and given == q.get("correct_answer")
-        correct += 1 if ok else 0
-        detail.append({"qid": q["qid"], "answered": given is not None, "correct": ok})
+        if q.get("type") == "multi_select" or "correct_answers" in q:
+            expected_set = {int(x) for x in (q.get("correct_answers") or []) if isinstance(x, (int, float)) or str(x).isdigit()}
+            if isinstance(given, list):
+                given_set = {int(x) for x in given if isinstance(x, (int, float)) or str(x).isdigit()}
+            elif isinstance(given, int):
+                given_set = {given}
+            else:
+                given_set = set()
+            ok = bool(expected_set and given_set == expected_set)
+            if ok:
+                pts = 1.0
+            elif given_set and expected_set and given_set.issubset(expected_set):
+                pts = len(given_set) / len(expected_set)
+            else:
+                pts = 0.0
+            correct += pts
+            detail.append({"qid": q["qid"], "answered": bool(given_set), "correct": ok, "score": round(pts * 100)})
+        else:
+            ok = isinstance(given, int) and given == q.get("correct_answer")
+            correct += 1.0 if ok else 0.0
+            detail.append({"qid": q["qid"], "answered": given is not None, "correct": ok})
     pct = round(correct / total * 100) if total else 0
-    return {"correct": correct, "total": total, "score": pct, "detail": detail}
+    return {"correct": int(round(correct)), "total": total, "score": pct, "detail": detail}
 
 
 def _heuristic_theory(prompt: str, answer: str) -> Dict[str, Any]:

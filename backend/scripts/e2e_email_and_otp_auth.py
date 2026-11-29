@@ -4,6 +4,7 @@
 3. Zero bypasses: Unverified emails cannot sign in. No sessions granted without OTP.
 """
 
+import os
 import sys
 sys.path.insert(0, "/app")
 
@@ -12,12 +13,13 @@ from datetime import datetime, timezone
 import httpx
 from pymongo import MongoClient
 
-MONGO_URI = "mongodb://mongo:27017"
-API_BASE = "http://127.0.0.1:8000/api/v1"
+MONGO_URI = os.getenv("MONGODB_URL", "mongodb://127.0.0.1:27017")
+DB_NAME = os.getenv("MONGODB_DB_NAME", "evalixai")
+API_BASE = os.getenv("API_BASE_URL", "http://127.0.0.1:8000/api/v1")
 
 def run_tests():
     mongo = MongoClient(MONGO_URI)
-    db = mongo.evalixai
+    db = mongo[DB_NAME]
 
     # Clean up test accounts
     test_email = "test.verify.flow@evalix.ai"

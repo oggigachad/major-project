@@ -8,6 +8,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# Install Node.js runtime for JavaScript code assessment execution
+RUN apt-get update && apt-get install -y --no-install-recommends nodejs \
+    && rm -rf /var/lib/apt/lists/*
+
 # ---- dependencies ----
 COPY requirements.txt .
 RUN pip install -r requirements.txt
@@ -16,8 +20,9 @@ RUN pip install -r requirements.txt
 COPY app ./app
 COPY scripts ./scripts
 
-# Run as an unprivileged user
+# Run as an unprivileged user (and create separate sandboxuser for code runner)
 RUN useradd --create-home --uid 10001 appuser \
+    && useradd --no-create-home --uid 10002 sandboxuser \
     && chown -R appuser:appuser /app
 USER appuser
 

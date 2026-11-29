@@ -8,6 +8,7 @@ Only settings that change behaviour live here:
   - notifications_email   email me when an assessment or interview finishes
 """
 
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, Request
@@ -16,7 +17,9 @@ from pydantic import BaseModel, Field
 from app.api.deps import db_from, get_payload
 from app.api.v1.ws import broadcast_ws_event
 from app.core.access import require_recruiter
+from app.core.config import get_settings as get_app_settings
 from app.core.guards import ApiError, origin_allowed
+from app.core.tenancy import staff_company
 from app.services import mailer
 
 router = APIRouter(prefix="/settings", tags=["settings"])
@@ -29,6 +32,10 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "interview_modality": "video",
     "interview_share_feedback": True,
     "notifications_email": True,
+    "stage_change_emails": True,
+    "require_mfa_for_staff": False,
+    "retention_days_recordings": 90,
+    "retention_days_submissions": 180,
 }
 
 
@@ -41,6 +48,10 @@ class SettingsUpdateSchema(BaseModel):
     interview_modality: Optional[str] = Field(None, pattern="^(text|audio|video)$")
     interview_share_feedback: Optional[bool] = None
     notifications_email: Optional[bool] = None
+    stage_change_emails: Optional[bool] = None
+    require_mfa_for_staff: Optional[bool] = None
+    retention_days_recordings: Optional[int] = Field(None, ge=1, le=3650)
+    retention_days_submissions: Optional[int] = Field(None, ge=1, le=3650)
 
 
 def _merge(doc: Optional[Dict[str, Any]], user_doc: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -109,4 +120,47 @@ async def update_settings(
 
     doc = await db.settings.find_one({"user_id": user_id})
     user_doc = await db.users.find_one({"id": user_id})
+    if user_doc and user_doc.get("company_id") and updates:
+        await db.settings.update_one(
+            {"user_id": user_id},
+            {"$set": {"company_id": user_doc["company_id"]}},
+        )
     return {"status": "ok", "settings": _merge(doc, user_doc), "email_delivery": mailer.mail_enabled()}
+
+
+@router.post("/retention/purge")
+async def run_retention_purge(request: Request, claims: Dict[str, Any] = Depends(get_payload)):
+    """Execute data-retention purge of expired interview recordings and code submissions for the caller's company (SRS 5.3)."""
+    require_recruiter(claims)
+    if not origin_allowed(request):
+        raise ApiError(403, "Cross-origin request rejected")
+    db = db_from(request)
+    staff = await staff_company(db, claims)
+    comp_id = staff["company_id"]
+    user_id = staff["user_id"]
+
+    prefs_doc = await db.settings.find_one({"$or": [{"company_id": comp_id}, {"user_id": user_id}]}) or {}
+    rec_days = int(prefs_doc.get("retention_days_recordings", DEFAULT_SETTINGS["retention_days_recordings"]))
+    sub_days = int(prefs_doc.get("retention_days_submissions", DEFAULT_SETTINGS["retention_days_submissions"]))
+
+    now = datetime.now(timezone.utc)
+    rec_cutoff = now - timedelta(days=rec_days)
+    sub_cutoff = now - timedelta(days=sub_days)
+
+    rec_res = await db.interview_sessions.update_many(
+        {"company_id": comp_id, "updated_at": {"$lt": rec_cutoff}, "recording_url": {"$ne": None}},
+        {"$set": {"recording_url": None, "recording_purged_at": now}},
+    )
+    sub_res = await db.assessments.update_many(
+        {"company_id": comp_id, "updated_at": {"$lt": sub_cutoff}, "submitted_code": {"$nin": [None, ""]}},
+        {"$set": {"submitted_code": "", "code_purged_at": now}},
+    )
+    return {
+        "status": "ok",
+        "company_id": comp_id,
+        "retention_days_recordings": rec_days,
+        "retention_days_submissions": sub_days,
+        "purged_recordings": rec_res.modified_count,
+        "purged_submissions": sub_res.modified_count,
+    }
+

@@ -835,11 +835,11 @@ export default function AssessmentRoomPage({ params }: { params: Promise<{ asses
                 <div key={tc.id} className="rounded-xl border border-[#eeece1] bg-[#faf8ef] p-3 text-[12.5px]">
                   <div className="font-semibold text-[#6f7c3d]">Example {i + 1}</div>
                   <div className="mt-1 whitespace-pre-wrap font-mono text-[#55524a]">
-                    <span className="text-[#8a8578]">Input </span>
+                    <span className="text-[#6b665b]">Input </span>
                     {tc.stdin}
                   </div>
                   <div className="font-mono text-[#1d1b15]">
-                    <span className="text-[#8a8578]">Expected </span>
+                    <span className="text-[#6b665b]">Expected </span>
                     {tc.expected_output}
                   </div>
                 </div>
@@ -862,7 +862,7 @@ export default function AssessmentRoomPage({ params }: { params: Promise<{ asses
                 ))}
               </select>
               <div className="flex items-center gap-3">
-                {savedAt && <span className="hidden text-[11px] text-[#8a8578] sm:inline">Saved</span>}
+                {savedAt && <span className="hidden text-[11px] text-[#a8a293] sm:inline">Saved</span>}
                 <button
                   type="button"
                   disabled={running || submitting}
@@ -892,7 +892,7 @@ export default function AssessmentRoomPage({ params }: { params: Promise<{ asses
               className="min-h-[220px] w-full flex-1 resize-none bg-[#1d1b15] p-4 font-mono text-[13px] leading-relaxed text-[#e5e2d2] focus:outline-none"
             />
             <div className="h-44 shrink-0 overflow-y-auto border-t border-white/10 bg-[#14130f] p-3 text-[12.5px]">
-              <div className="flex items-center justify-between border-b border-white/10 pb-2 text-[11px] uppercase tracking-wider text-[#8a8578]">
+              <div className="flex items-center justify-between border-b border-white/10 pb-2 text-[11px] uppercase tracking-wider text-[#a8a293]">
                 <span className="flex items-center gap-1.5">
                   <Terminal className="size-3.5" aria-hidden /> Output
                 </span>
@@ -904,7 +904,7 @@ export default function AssessmentRoomPage({ params }: { params: Promise<{ asses
               </div>
               <div className="mt-2 flex flex-col gap-2 font-mono">
                 {!runResult ? (
-                  <div className="italic text-[#8a8578]">Run your code against the examples. Hidden cases are checked when you submit.</div>
+                  <div className="italic text-[#a8a293]">Run your code against the examples. Hidden cases are checked when you submit.</div>
                 ) : runResult.error ? (
                   <div className="text-[#f5c7c5]">{runResult.error}</div>
                 ) : (
@@ -994,7 +994,7 @@ export default function AssessmentRoomPage({ params }: { params: Promise<{ asses
                   placeholder="Write your answer"
                   className="mt-3 w-full rounded-xl border border-[#e5e2d2] bg-[#faf8ef] p-3 text-[13px] focus:border-[#6f7c3d] focus:outline-none"
                 />
-                <p className="mt-1 text-right text-[11px] text-[#8a8578]">{(theory[t.qid] ?? "").length} characters</p>
+                <p className="mt-1 text-right text-[11px] text-[#6b665b]">{(theory[t.qid] ?? "").length} characters</p>
               </div>
             ))}
           </div>
@@ -1017,7 +1017,7 @@ export default function AssessmentRoomPage({ params }: { params: Promise<{ asses
           <div className="w-full max-w-md rounded-2xl border border-[#e5e2d2] bg-[#fffdf7] p-6 shadow-xl">
             <div className="flex items-start justify-between">
               <h2 className="font-serif-display text-[20px]">Submit your assessment?</h2>
-              <button type="button" onClick={() => setConfirmSubmit(false)} aria-label="Close" className="grid size-8 place-items-center rounded-lg text-[#8a8578] hover:bg-[#eeece1]">
+              <button type="button" onClick={() => setConfirmSubmit(false)} aria-label="Close" className="grid size-8 place-items-center rounded-lg text-[#6b665b] hover:bg-[#eeece1]">
                 <X className="size-4" />
               </button>
             </div>
@@ -1050,7 +1050,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 function Fact({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-xl border border-[#eeece1] bg-[#faf8ef] p-3">
-      <dt className="text-[11.5px] text-[#8a8578]">{label}</dt>
+      <dt className="text-[11.5px] text-[#6b665b]">{label}</dt>
       <dd className="mt-0.5 font-semibold text-[#1d1b15]">{value}</dd>
     </div>
   );
@@ -1171,11 +1171,11 @@ function ResultScreen({ view, banner }: { view: RoomView; banner: string | null 
         {!expired && (
           <div className="mt-6 grid grid-cols-2 gap-3 text-left">
             <div className="rounded-2xl border border-[#eeece1] bg-[#faf8ef] p-4">
-              <span className="text-[12px] text-[#8a8578]">Score</span>
+              <span className="text-[12px] text-[#6b665b]">Score</span>
               <div className="mt-1 text-[26px] font-bold text-[#1d1b15]">{invalid ? 0 : view.total_score ?? 0}%</div>
             </div>
             <div className="rounded-2xl border border-[#eeece1] bg-[#faf8ef] p-4">
-              <span className="text-[12px] text-[#8a8578]">Violations</span>
+              <span className="text-[12px] text-[#6b665b]">Violations</span>
               <div className={cn("mt-1 text-[26px] font-bold", view.strikes > 0 ? "text-[#932724]" : "text-[#1d1b15]")}>{view.strikes}</div>
             </div>
           </div>

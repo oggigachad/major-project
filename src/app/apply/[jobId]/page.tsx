@@ -327,7 +327,7 @@ export default function ApplyPage({
             {/* Required Skills */}
             {job.requiredSkills && job.requiredSkills.length > 0 && (
               <div className="mt-6">
-                <h3 className="text-[12px] font-semibold uppercase tracking-wider text-[#8a8578]">
+                <h3 className="text-[12px] font-semibold uppercase tracking-wider text-[#6b665b]">
                   Key Qualifications & Skills
                 </h3>
                 <div className="mt-2 flex flex-wrap gap-1.5">
@@ -345,7 +345,7 @@ export default function ApplyPage({
 
             {/* Description */}
             <div className="mt-8">
-              <h3 className="text-[12px] font-semibold uppercase tracking-wider text-[#8a8578]">
+              <h3 className="text-[12px] font-semibold uppercase tracking-wider text-[#6b665b]">
                 About the Role
               </h3>
               <div className="prose prose-sm mt-3 text-[14px] leading-relaxed text-[#55524a]">
@@ -565,11 +565,11 @@ export default function ApplyPage({
                         </div>
                       ) : (
                         <>
-                          <UploadCloud className="size-7 text-[#8a8578]" />
+                          <UploadCloud className="size-7 text-[#6b665b]" />
                           <span className="mt-2 text-[13px] font-medium text-[#1d1b15]">
                             Click to upload or drag & drop
                           </span>
-                          <span className="mt-0.5 text-[11.5px] text-[#8a8578]">
+                          <span className="mt-0.5 text-[11.5px] text-[#6b665b]">
                             PDF, DOCX, DOC up to 10MB
                           </span>
                         </>
@@ -594,7 +594,7 @@ export default function ApplyPage({
                   )}
                 </button>
 
-                <p className="text-center text-[12px] text-[#8a8578]">
+                <p className="text-center text-[12px] text-[#6b665b]">
                   By submitting, you agree to our{" "}
                   <Link href="/terms" className="underline hover:text-[#1d1b15]">
                     Terms

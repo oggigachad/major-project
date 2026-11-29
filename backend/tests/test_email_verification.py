@@ -9,7 +9,9 @@ from app.schemas.requests import SupabaseExchangeIn
 @pytest.mark.asyncio
 async def test_send_supabase_otp_signup_template():
     """Verify that is_signup=True dispatches create_user=True to trigger Supabase Confirmation template."""
-    with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
+    with patch.object(mailer.settings, "supabase_url", "https://example.supabase.co"), \
+         patch.object(mailer.settings, "supabase_publishable_key", "sb_pub_test_key"), \
+         patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
         mock_resp = MagicMock()
         mock_resp.status_code = 200
         mock_post.return_value = mock_resp
@@ -26,7 +28,9 @@ async def test_send_supabase_otp_signup_template():
 @pytest.mark.asyncio
 async def test_send_supabase_otp_signin_template():
     """Verify that is_signup=False dispatches create_user=False to trigger Supabase Magic Link / Sign-in OTP template."""
-    with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
+    with patch.object(mailer.settings, "supabase_url", "https://example.supabase.co"), \
+         patch.object(mailer.settings, "supabase_publishable_key", "sb_pub_test_key"), \
+         patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
         mock_resp = MagicMock()
         mock_resp.status_code = 200
         mock_post.return_value = mock_resp
@@ -42,7 +46,9 @@ async def test_send_supabase_otp_signin_template():
 @pytest.mark.asyncio
 async def test_send_supabase_otp_fallback_when_user_not_found():
     """Verify that if sign-in OTP returns 422 (user not yet in Supabase), it retries with create_user=True."""
-    with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
+    with patch.object(mailer.settings, "supabase_url", "https://example.supabase.co"), \
+         patch.object(mailer.settings, "supabase_publishable_key", "sb_pub_test_key"), \
+         patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
         mock_resp_422 = MagicMock()
         mock_resp_422.status_code = 422
         mock_resp_200 = MagicMock()

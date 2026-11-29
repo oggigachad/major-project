@@ -163,7 +163,7 @@ export function Settings() {
           <Building className="size-5 text-[#6f7c3d]" aria-hidden />
           <div>
             <h3 className="text-[16px] font-semibold">Organization</h3>
-            <p className="text-[12.5px] text-[#8a8578]">Signed in as {user?.email}</p>
+            <p className="text-[12.5px] text-[#6b665b]">Signed in as {user?.email}</p>
           </div>
         </div>
         <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2">
@@ -183,7 +183,7 @@ export function Settings() {
                     className="size-full object-contain p-1"
                   />
                 ) : (
-                  <ImageIcon className="size-5 text-[#8a8578]" />
+                  <ImageIcon className="size-5 text-[#6b665b]" />
                 )}
               </div>
               <div className="flex items-center gap-2">
@@ -236,7 +236,7 @@ export function Settings() {
           <Sliders className="size-5 text-[#6f7c3d]" aria-hidden />
           <div>
             <h3 className="text-[16px] font-semibold">Screening</h3>
-            <p className="text-[12.5px] text-[#8a8578]">Used as the starting point for Cindy&apos;s resume match cutoff.</p>
+            <p className="text-[12.5px] text-[#6b665b]">Used as the starting point for Cindy&apos;s resume match cutoff.</p>
           </div>
         </div>
         <div className="mt-5">
@@ -253,7 +253,7 @@ export function Settings() {
           <Video className="size-5 text-[#6f7c3d]" aria-hidden />
           <div>
             <h3 className="text-[16px] font-semibold">Interviews</h3>
-            <p className="text-[12.5px] text-[#8a8578]">Applies to interview links you create from now on.</p>
+            <p className="text-[12.5px] text-[#6b665b]">Applies to interview links you create from now on.</p>
           </div>
         </div>
         <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2">
@@ -288,7 +288,7 @@ export function Settings() {
           <Bell className="size-5 text-[#6f7c3d]" aria-hidden />
           <div>
             <h3 className="text-[16px] font-semibold">Email alerts</h3>
-            <p className="text-[12.5px] text-[#8a8578]">
+            <p className="text-[12.5px] text-[#6b665b]">
               {emailDelivery ? "Sent to your account email." : "Email delivery is not configured on this server, so alerts appear in the dashboard only."}
             </p>
           </div>

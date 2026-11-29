@@ -59,16 +59,20 @@ async def run_all_tests():
         print(f"  PASS: Registered candidate id={cand_auth['user_id']} status={cand_auth['status']}")
 
         # 3. Recruiter Registration & Auth Refresh
-        print("\n[Step 3] Verifying POST /auth/register (Recruiter) & POST /auth/refresh via header...")
-        rec_email = f"test.recruiter.{uuid.uuid4().hex[:6]}@example.com"
+        print("\n[Step 3] Verifying POST /auth/register/recruiter (Recruiter) & POST /auth/refresh via header...")
+        rec_suffix = uuid.uuid4().hex[:6]
+        rec_email = f"test.recruiter.{rec_suffix}@evalix{rec_suffix}.com"
         rec_pw = "Recruiter123!"
         res = await client.post(
-            "/auth/register",
+            "/auth/register/recruiter",
             json={
                 "name": "Lead Recruiter",
                 "email": rec_email,
+                "phone": f"+1555{random_digits if (random_digits := str(int(rec_suffix, 16))[:7].ljust(7, '0')) else '1234567'}",
                 "password": rec_pw,
-                "role": "RECRUITER",
+                "company_name": f"Evalix {rec_suffix}",
+                "designation": "Lead Recruiter",
+                "location": "United States",
             },
             headers={"Origin": "http://localhost:3000"},
         )

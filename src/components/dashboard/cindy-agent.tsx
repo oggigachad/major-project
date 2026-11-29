@@ -268,7 +268,7 @@ export function CindyAgentView() {
                   <span className="text-[13px] font-medium text-[#1d1b15] block">
                     Automatic Stage Progression
                   </span>
-                  <span className="text-[12px] text-[#8a8578] block">
+                  <span className="text-[12px] text-[#6b665b] block">
                     Auto-advance candidates passing threshold without requiring manual clicks.
                   </span>
                 </div>
@@ -308,7 +308,7 @@ export function CindyAgentView() {
                   onChange={(e) => setMinScreenMatch(Number(e.target.value))}
                   className="w-full accent-[#6f7c3d]"
                 />
-                <span className="mt-1 block text-[11px] text-[#8a8578]">
+                <span className="mt-1 block text-[11px] text-[#6b665b]">
                   Candidates at or above {minScreenMatch}% move on to the assessment stage.
                 </span>
               </div>
@@ -332,7 +332,7 @@ export function CindyAgentView() {
                   onChange={(e) => setMinAssessmentScore(Number(e.target.value))}
                   className="w-full accent-[#6f7c3d]"
                 />
-                <span className="mt-1 block text-[11px] text-[#8a8578]">
+                <span className="mt-1 block text-[11px] text-[#6b665b]">
                   Candidates scoring ≥ {minAssessmentScore} auto-advance to AI Technical Interview.
                 </span>
               </div>
@@ -412,7 +412,7 @@ export function CindyAgentView() {
             {/* Terminal Body */}
             <div className="p-5 font-mono text-[12.5px] text-[#f4f2ea] space-y-2 max-h-[460px] overflow-y-auto nota-scroll">
               {logs.length === 0 ? (
-                <div className="py-12 text-center text-[#8a8578]">
+                <div className="py-12 text-center text-[#6b665b]">
                   <Terminal className="mx-auto size-8 mb-2 opacity-50" />
                   <p>No active traces yet. Tell Cindy to configure questions or click &quot;Trigger Autonomous Cycle&quot;.</p>
                 </div>
@@ -440,7 +440,7 @@ export function CindyAgentView() {
                   value={promptInput}
                   onChange={(e) => setPromptInput(e.target.value)}
                   placeholder="Tell Cindy: 'Set 10 questions in MCQ and Theory format'..."
-                  className="flex-1 bg-white/5 border border-white/15 rounded-xl px-4 py-2 font-mono text-[12.5px] text-[#f4f2ea] placeholder:text-[#8a8578] focus:outline-none focus:border-[#6f7c3d]"
+                  className="flex-1 bg-white/5 border border-white/15 rounded-xl px-4 py-2 font-mono text-[12.5px] text-[#f4f2ea] placeholder:text-[#6b665b] focus:outline-none focus:border-[#6f7c3d]"
                 />
                 <button
                   type="submit"
@@ -468,7 +468,7 @@ export function CindyAgentView() {
                       <span className="font-semibold text-[#1d1b15] block">
                         {run.execution_id}
                       </span>
-                      <span className="text-[12px] text-[#8a8578]">
+                      <span className="text-[12px] text-[#6b665b]">
                         Actions Executed: {run.actions_count} · {run.started_at ? new Date(run.started_at).toLocaleTimeString() : "Recent"}
                       </span>
                     </div>
